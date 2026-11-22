@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { FEEDBACK_JSON_SCHEMA } from "~/constants";
 
 // This file defines the types and Zustand store for interacting with the Puter.js API. It provides a structured way to manage authentication, file system operations, AI interactions, and key-value storage. 
 //without it, the app will not be able to use the Puter.js API and will not function correctly.
@@ -362,6 +363,9 @@ export const usePuterStore = create<PuterStore>((set, get) => {
         max_tokens: 12000,
         // Always return message.content as a plain string.
         normalize: true,
+        // Only type + schema: Puter forwards `name` and `strict` into
+        // Anthropic's output_config.format, which doesn't define those fields.
+        outputFormat: { type: "json_schema", schema: FEEDBACK_JSON_SCHEMA },
       },
     ) as Promise<AIResponse | undefined>;
   };

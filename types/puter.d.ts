@@ -44,6 +44,7 @@ interface PuterChatOptions {
   temperature?: number;
   reasoning_effort?: "low" | "medium" | "high";
   normalize?: boolean;
+  outputFormat?: { type: "json_schema"; schema: object };
   tools?: {
     type: "function";
     function: {
@@ -58,12 +59,15 @@ interface AIResponse {
   index: number;
   message: {
     role: string;
-    content: string | any[];
+    /** null when there was no text, e.g. the token cap was used up while thinking */
+    content: string | any[] | null;
     refusal: null | string;
     annotations: any[];
   };
   logprobs: null | any;
   finish_reason: string;
+  /** Anthropic's own value. Reliable even when finish_reason says "stop". */
+  stopReason?: string;
   usage: {
     type: string;
     model: string;

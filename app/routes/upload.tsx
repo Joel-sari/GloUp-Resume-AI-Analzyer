@@ -9,7 +9,7 @@ import { usePuterStore } from "~/lib/puter";
 import { useNavigate } from "react-router";
 import { convertPdfToImage } from "~/lib/pdftoimg";
 import { computeChecks, extractPdfText } from "~/lib/resumeChecks";
-import { normalizeFeedback, parseFeedbackJSON } from "~/lib/feedback";
+import { describeError, readFeedback } from "~/lib/feedback";
 import { generateUUID } from "~/lib/utils";
 import { FEEDBACK_SCHEMA_VERSION, prepareInstructions } from "~/constants";
 
@@ -63,6 +63,12 @@ const Upload = () => {
   const [error, setError] = useState<string | null>(null);
   const creepTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // What was last submitted: the form unmounts while processing, so this
+  // refills it after "Try again".
+  const [draft, setDraft] = useState({ companyName: "", jobTitle: "", jobDescription: "" });
+  // The record saved by the last attempt, reused when retrying with the same PDF.
+  const savedAttempt = useRef<{ file: File; record: Resume } | null>(null);
+
   // Managing the file state
   const [file, setFile] = useState<File | null>(null);
 
@@ -101,43 +107,60 @@ const Upload = () => {
   const handleAnalyze = async ({ companyName, jobTitle, jobDescription, file }: { companyName: string; jobTitle: string; jobDescription: string; file: File }) => {
     setIsProcessing(true);
     setError(null);
+    setDraft({ companyName, jobTitle, jobDescription });
+
+    // retrying with the same PDF: keep its id and files instead of adding another card
+    const previous = savedAttempt.current?.file === file ? savedAttempt.current.record : null;
 
     try {
-      goToStep("upload", "Uploading your resume...");
-      // we are uploading the file to puter storage, fs => file storage
-      const uploadedFile = await fs.upload([file]);
-      if (!uploadedFile) return fail("Failed to upload the resume.");
+      let stored: Pick<Resume, "resumePath" | "imagePath" | "checks">;
 
-      goToStep("convert", "Converting PDF to image...");
-      // render the preview and read the text (for quick checks) in parallel
-      const [imageFile, pdfText] = await Promise.all([
-        convertPdfToImage(file),
-        extractPdfText(file),
-      ]);
-      if (!imageFile.file) return fail(imageFile.error ?? "Failed to convert the PDF.");
+      if (previous) {
+        stored = previous;
+      } else {
+        goToStep("upload", "Uploading your resume...");
+        // we are uploading the file to puter storage, fs => file storage
+        const uploadedFile = await fs.upload([file]);
+        if (!uploadedFile) return fail("Failed to upload the resume.");
 
-      goToStep("preview", "Uploading the preview...");
-      const uploadedImage = await fs.upload([imageFile.file]);
-      if (!uploadedImage) return fail("Failed to upload the preview image.");
+        goToStep("convert", "Converting PDF to image...");
+        // render the preview and read the text (for quick checks) in parallel
+        const [imageFile, pdfText] = await Promise.all([
+          convertPdfToImage(file),
+          extractPdfText(file),
+        ]);
+        if (!imageFile.file) return fail(imageFile.error ?? "Failed to convert the PDF.");
+
+        goToStep("preview", "Uploading the preview...");
+        const uploadedImage = await fs.upload([imageFile.file]);
+        if (!uploadedImage) return fail("Failed to upload the preview image.");
+
+        stored = {
+          resumePath: uploadedFile.path,
+          imagePath: uploadedImage.path,
+          // text checks are a bonus: if extraction failed, the page just hides them
+          checks: pdfText ? computeChecks(pdfText) : undefined,
+        };
+      }
 
       goToStep("save", "Saving details...");
-      const uuid = generateUUID();
+      const uuid = previous?.id ?? generateUUID();
       const resumeData: Resume = {
         id: uuid,
-        resumePath: uploadedFile.path,
-        imagePath: uploadedImage.path,
+        resumePath: stored.resumePath,
+        imagePath: stored.imagePath,
         companyName,
         jobTitle,
         jobDescription,
         feedback: null,
-        // text checks are a bonus: if extraction failed, the page just hides them
-        checks: pdfText ? computeChecks(pdfText) : undefined,
+        checks: stored.checks,
         createdAt: Date.now(),
         schemaVersion: FEEDBACK_SCHEMA_VERSION,
       };
       // kv is puters key value storage
       const kvKey = `resume:${uuid}`;
       await kv.set(kvKey, JSON.stringify(resumeData));
+      savedAttempt.current = { file, record: resumeData };
 
       goToStep("analyze", "Analyzing your resume...");
       // Keep the bar moving while the model works.
@@ -146,7 +169,7 @@ const Upload = () => {
       }, 500);
 
       const feedback = await ai.feedback(
-        uploadedFile.path,
+        stored.resumePath,
         // string of instructions to give to the AI
         prepareInstructions({ jobTitle, jobDescription }),
       );
@@ -155,18 +178,8 @@ const Upload = () => {
 
       goToStep("finish", "Reading the feedback...");
 
-      // retrieving feedback from claude. normalize: true gives a string, but
-      // fall back to the first text block in case a provider returns blocks.
-      const content = feedback.message.content;
-      const feedbackText =
-        typeof content === "string"
-          ? content
-          : (content.find((b: { type?: string }) => b?.type === "text")?.text ?? "");
-
-      // parse (tolerates fences / stray prose) and validate the shape
-      const parsed = normalizeFeedback(parseFeedbackJSON(feedbackText));
-      if (!parsed) return fail("The AI's response wasn't in the expected format. Please try again.");
-      resumeData.feedback = parsed;
+      // checks why the model stopped, then parses and validates the reply
+      resumeData.feedback = readFeedback(feedback);
 
       await kv.set(kvKey, JSON.stringify(resumeData));
 
@@ -177,7 +190,7 @@ const Upload = () => {
       navigate(`/resume/${uuid}`);
     } catch (err) {
       console.error(err);
-      fail(err instanceof Error ? err.message : "Something went wrong during analysis.");
+      fail(describeError(err));
     }
   };
 
@@ -296,6 +309,7 @@ const Upload = () => {
                             type="text"
                             name="company-name"
                             placeholder="e.g. Stripe"
+                            defaultValue={draft.companyName}
                             autoComplete="organization"
                           />
                         </div>
@@ -306,6 +320,7 @@ const Upload = () => {
                             type="text"
                             name="job-title"
                             placeholder="e.g. Frontend Engineer"
+                            defaultValue={draft.jobTitle}
                             autoComplete="organization-title"
                           />
                         </div>
@@ -319,6 +334,7 @@ const Upload = () => {
                           name="job-description"
                           placeholder="Paste the full posting — requirements, responsibilities, nice-to-haves. The more we see, the sharper the feedback."
                           className="resize-y"
+                          defaultValue={draft.jobDescription}
                         />
                       </div>
 

@@ -2,6 +2,74 @@
 // v1: scores + tips. v2: headline, impact, quote/suggestion, keywords, requirements.
 export const FEEDBACK_SCHEMA_VERSION = 2;
 
+const TEXT = { type: "string" } as const;
+const TEXT_LIST = { type: "array", items: TEXT } as const;
+const CATEGORY = { $ref: "#/$defs/category" } as const;
+
+// Enforced by the API (Puter's `outputFormat`), so quotes inside strings can't
+// break the JSON. Keep in sync with AIResponseFormat below, which tells the
+// model what each field means. Claude's limits on schemas: every object needs
+// additionalProperties: false, and there's no minimum / maximum / maxLength.
+// Every field is required (optional ones are capped and slow to compile), so
+// "nothing to say" is "" and normalizeFeedback drops it.
+export const FEEDBACK_JSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["overallScore", "headline", "ATS", "toneAndStyle", "content", "structure", "skills", "keywords", "requirements"],
+  properties: {
+    overallScore: { type: "integer" },
+    headline: TEXT,
+    ATS: CATEGORY,
+    toneAndStyle: CATEGORY,
+    content: CATEGORY,
+    structure: CATEGORY,
+    skills: CATEGORY,
+    keywords: {
+      type: "object",
+      additionalProperties: false,
+      required: ["matched", "missing"],
+      properties: { matched: TEXT_LIST, missing: TEXT_LIST },
+    },
+    requirements: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["requirement", "status", "evidence"],
+        properties: {
+          requirement: TEXT,
+          status: { type: "string", enum: ["met", "partial", "missing"] },
+          evidence: TEXT,
+        },
+      },
+    },
+  },
+  $defs: {
+    category: {
+      type: "object",
+      additionalProperties: false,
+      required: ["score", "tips"],
+      properties: {
+        score: { type: "integer" },
+        tips: { type: "array", items: { $ref: "#/$defs/tip" } },
+      },
+    },
+    tip: {
+      type: "object",
+      additionalProperties: false,
+      required: ["type", "tip", "explanation", "impact", "quote", "suggestion"],
+      properties: {
+        type: { type: "string", enum: ["good", "improve"] },
+        tip: TEXT,
+        explanation: TEXT,
+        impact: { type: "string", enum: ["high", "medium", "low"] },
+        quote: TEXT,
+        suggestion: TEXT,
+      },
+    },
+  },
+} as const;
+
 export const AIResponseFormat = `
 interface Feedback {
   overallScore: number; // 0-100, your holistic judgment of the whole resume
@@ -31,9 +99,9 @@ interface Tip {
   type: "good" | "improve";
   tip: string; // short, specific title
   explanation: string; // 1-3 sentences explaining why and exactly what to change
-  impact?: "high" | "medium" | "low"; // REQUIRED when type is "improve": how much fixing it would move the score
-  quote?: string; // the exact text from the resume this tip is about, copied verbatim
-  suggestion?: string; // when the tip is about specific wording: the rewritten version of quote
+  impact: "high" | "medium" | "low"; // for "improve": how much fixing it would move the score. For "good": use "low"
+  quote: string; // the exact text from the resume this tip is about, copied verbatim, or "" if none
+  suggestion: string; // when the tip is about specific wording: the rewritten version of quote, otherwise ""
 }`;
 
 export const prepareInstructions = ({
@@ -88,7 +156,7 @@ Rules for tips:
 - Every "improve" tip needs an impact: "high" if it could cost the candidate an interview, "medium" if it noticeably weakens the resume, "low" for polish.
 - When a tip is about a specific line (a bullet, the summary, a heading), copy that line into quote exactly as written. If the fix is a rewrite, put the improved line in suggestion.
 - Never invent facts in a suggestion. Do not add numbers, tools, employers or achievements the resume does not state. Where a number would make the line stronger but you don't know it, use a bracketed placeholder the candidate fills in, e.g. "Cut page load time by [X]% by ...".
-- Leave quote and suggestion out for tips about the resume as a whole (layout, length, section order).
+- Set quote and suggestion to "" for tips about the resume as a whole (layout, length, section order).
 
 ${jobRules}
 

@@ -42,7 +42,11 @@ const AnalysisProgress = ({ steps, currentStep, progress, statusText, error, onR
           ) : (
             <span className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
           )}
-          <p className={`truncate text-left text-base font-medium sm:text-lg ${error ? "text-badge-red-text" : "text-ink"}`}>
+          {/* not text-base: the theme has a color named "base", so that class sets near-black text */}
+          <p
+            role={error ? "alert" : undefined}
+            className={`min-w-0 text-left text-[1rem] font-medium sm:text-lg ${error ? "break-words text-badge-red-text" : "truncate text-ink"}`}
+          >
             {error ?? statusText}
           </p>
         </div>

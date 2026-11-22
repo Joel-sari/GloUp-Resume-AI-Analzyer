@@ -41,7 +41,7 @@ There's no traditional backend or database. [Puter.js](https://puter.com) provid
 Some design decisions:
 
 - **Facts come from code, judgment comes from the AI.** Page count, contact info, and quantified bullets are computed deterministically; the model handles scoring and rewrites.
-- **The model output is never trusted as-is.** Responses are parsed tolerantly (code fences, stray prose) and normalized, so a malformed reply or an older saved record can't crash the UI.
+- **The model output is never trusted as-is.** The request asks for a JSON schema, and the app still checks why the model stopped and validates the result. A cut-off or unreadable reply fails with a clear message and a retry that keeps what you typed, and older saved records are normalized before display.
 - **The feedback schema is versioned.** Records carry a `schemaVersion`, and the UI hides sections an older record doesn't have.
 
 ## Tech stack
