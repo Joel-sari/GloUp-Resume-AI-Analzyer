@@ -2,12 +2,17 @@ import { Accordion, AccordionContent, AccordionHeader, AccordionItem } from '~/c
 import ScoreBadge from '~/components/score/ScoreBadge'
 import StatusIcon from '~/components/ui/StatusIcon'
 import Rewrite from '~/components/review/Rewrite'
-import { DETAIL_CATEGORIES, IMPACT_STYLE, categoryAnchor, scoreTier, sortTips } from '~/lib/score'
+import FixActions from '~/components/review/FixActions'
+import PointsChip from '~/components/score/PointsChip'
+import { DETAIL_CATEGORIES, IMPACT_STYLE, categoryAnchor, scoreTier, sortTips, type CategoryKey } from '~/lib/score'
+import { fixKey, fixState, useFixProgress } from '~/lib/progress'
+import { computePoints } from '~/lib/points'
 
-const TipCard = ({ tip }: { tip: FeedbackTip }) => {
+const TipCard = ({ tip, category, points }: { tip: FeedbackTip; category: CategoryKey; points?: number }) => {
   const good = tip.type === 'good';
+  const status = useFixProgress((s) => (good ? undefined : fixState(fixKey(category, tip), s.statuses, s.disputes)));
   return (
-    <li className="flex flex-col gap-3 rounded-2xl border border-border bg-surface-2/50 p-4">
+    <li className={`flex flex-col gap-3 rounded-2xl border border-border bg-surface-2/50 p-4 transition-opacity ${status ? 'opacity-60' : ''}`}>
       <div className="flex items-start gap-3">
         <StatusIcon status={good ? 'good' : 'warn'} className="mt-0.5" />
         <div className="flex flex-1 flex-col gap-1">
@@ -18,17 +23,21 @@ const TipCard = ({ tip }: { tip: FeedbackTip }) => {
                 {IMPACT_STYLE[tip.impact].label}
               </span>
             )}
+            {!good && <PointsChip points={points} status={status} />}
           </p>
           {tip.explanation && <p className="text-sm leading-6 text-muted">{tip.explanation}</p>}
         </div>
       </div>
       <Rewrite quote={tip.quote} suggestion={tip.suggestion} />
+      {!good && <FixActions category={category} tip={tip} points={points} />}
     </li>
   )
 }
 
 const Details = ({ feedback }: { feedback: Feedback }) => {
   // open the weakest category first: that's where the work is
+  // points don't depend on statuses, so no need to subscribe to them here
+  const { byKey } = computePoints(feedback);
   const weakest = [...DETAIL_CATEGORIES].sort((a, b) => feedback[a.key].score - feedback[b.key].score)[0];
 
   return (
@@ -63,7 +72,9 @@ const Details = ({ feedback }: { feedback: Feedback }) => {
               <AccordionContent itemId={id} className="[&>div>div]:!px-1">
                 {category.tips.length > 0 ? (
                   <ul className="flex flex-col gap-3 pb-3">
-                    {sortTips(category.tips).map((tip, i) => <TipCard key={i} tip={tip} />)}
+                    {sortTips(category.tips).map((tip, i) => (
+                      <TipCard key={i} tip={tip} category={key} points={tip.type === 'improve' ? byKey[fixKey(key, tip)] : undefined} />
+                    ))}
                   </ul>
                 ) : (
                   <p className="pb-3 text-sm text-muted">No tips for this category.</p>

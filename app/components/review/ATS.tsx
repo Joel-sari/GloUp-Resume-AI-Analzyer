@@ -2,12 +2,17 @@ import { useState } from 'react'
 import { motion } from 'motion/react'
 import ScoreBadge from '~/components/score/ScoreBadge'
 import StatusIcon from '~/components/ui/StatusIcon'
+import FixActions from '~/components/review/FixActions'
+import PointsChip from '~/components/score/PointsChip'
+import { fixKey, fixState, useFixProgress } from '~/lib/progress'
 import { IMPACT_STYLE, categoryAnchor, scoreTier, sortTips } from '~/lib/score'
 
 interface ATSProps {
   score: number;
   suggestions: FeedbackTip[];
   keywords?: { matched: string[]; missing: string[] };
+  /** points per fix (by fixKey), to show what each one is worth */
+  pointsByKey?: Record<string, number>;
 }
 
 const INTRO = {
@@ -104,7 +109,9 @@ const KeywordMatch = ({ matched, missing }: { matched: string[]; missing: string
   )
 }
 
-const ATS = ({ score, suggestions, keywords }: ATSProps) => {
+const ATS = ({ score, suggestions, keywords, pointsByKey }: ATSProps) => {
+  const statuses = useFixProgress((st) => st.statuses);
+  const disputes = useFixProgress((st) => st.disputes);
   const tier = scoreTier(score);
   const hasKeywords = keywords && keywords.matched.length + keywords.missing.length > 0;
 
@@ -138,8 +145,14 @@ const ATS = ({ score, suggestions, keywords }: ATSProps) => {
                       {IMPACT_STYLE[s.impact].label}
                     </span>
                   )}
+                  {s.type === 'improve' && <PointsChip points={pointsByKey?.[fixKey('ATS', s)]} status={fixState(fixKey('ATS', s), statuses, disputes)} />}
                 </p>
                 {s.explanation && <p className="text-sm leading-6 text-muted">{s.explanation}</p>}
+                {s.type === 'improve' && (
+                  <div className="mt-1">
+                    <FixActions category="ATS" tip={s} points={pointsByKey?.[fixKey('ATS', s)]} />
+                  </div>
+                )}
               </div>
             </li>
           ))}

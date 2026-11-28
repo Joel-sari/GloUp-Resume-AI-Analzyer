@@ -264,6 +264,68 @@ form {
   }
 }
 
+/* Projected score: gold is "where you're headed". A faster gold ring, gold
+   gradient text, and a light sheen sweeping across won-back points. */
+.conic-gold {
+  background: conic-gradient(
+    from var(--angle),
+    #fde68a,
+    #f472b6,
+    var(--color-accent),
+    color-mix(in oklab, #fde68a 15%, transparent) 70%,
+    #fde68a
+  );
+  animation: spin-angle 3.5s linear infinite;
+}
+.text-gold {
+  background-image: linear-gradient(100deg, #fef3c7, #fbbf24 45%, #f472b6);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+.bg-gold {
+  background-image: linear-gradient(90deg, #fbbf24, #f472b6);
+}
+.sheen {
+  position: relative;
+  overflow: hidden;
+}
+.sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 25%, rgb(255 255 255 / 0.6) 50%, transparent 75%);
+  transform: translateX(-100%);
+  animation: sheen 2.8s ease-in-out infinite;
+}
+@keyframes sheen {
+  55%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+/* "Start fixing" lands on the flash cards: a gold ring pulses out once */
+.deck-arrive {
+  animation: deck-arrive 1.4s ease-out;
+}
+@keyframes deck-arrive {
+  0% {
+    box-shadow: 0 0 0 0 rgb(251 191 36 / 0.7), 0 0 0 0 rgb(251 191 36 / 0);
+  }
+  35% {
+    box-shadow: 0 0 0 4px rgb(251 191 36 / 0.8), 0 0 40px 6px rgb(251 191 36 / 0.35);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgb(251 191 36 / 0), 0 0 40px 6px rgb(251 191 36 / 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conic-gold,
+  .sheen::after {
+    animation: none;
+  }
+}
+
 /* "Glowed Up" headline: brand gradient with a light band that sweeps across
    every few seconds. The image is two copies of the gradient with a white
    band between them, so it rests on an identical gradient at both ends and

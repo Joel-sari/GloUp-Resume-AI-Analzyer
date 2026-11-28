@@ -5,18 +5,9 @@ import ScoreCircle from "~/components/score/ScoreCircle";
 import CompanyLogo from "~/components/ui/CompanyLogo";
 import { usePuterStore } from "~/lib/puter";
 import { verdictFor } from "~/lib/score";
-
-// "3 days ago" style label for when the resume was analyzed.
-const timeAgo = (ms: number) => {
-  const minutes = Math.round((Date.now() - ms) / 60000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  const days = Math.round(hours / 24);
-  if (days < 30) return `${days} ${days === 1 ? "day" : "days"} ago`;
-  return new Date(ms).toLocaleDateString();
-};
+import { countFixes, type ResumeProgress } from "~/lib/progress";
+import { computePoints } from "~/lib/points";
+import { timeAgo } from "~/lib/utils";
 
 const TrashIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
@@ -29,11 +20,16 @@ const TrashIcon = () => (
 
 interface ResumeCardProps {
   resume: Resume;
+  /** Which of its fixes the user has resolved or skipped, and any rechecks. */
+  progress?: ResumeProgress;
+  /** Every version of this resume for this job, oldest first (this card shows the latest). */
+  versions?: { resume: Resume; score: number | null }[];
   /** Resolves when the analysis (record + files) is gone; rejects on failure. */
   onDelete: (resume: Resume) => Promise<void>;
 }
 
-const ResumeCard = ({ resume, onDelete }: ResumeCardProps) => {
+const ResumeCard = ({ resume, progress, versions = [], onDelete }: ResumeCardProps) => {
+  const statuses = progress?.statuses ?? {};
   const { id, companyName, jobTitle, feedback, imagePath, createdAt } = resume;
   const { fs } = usePuterStore();
   const [imageUrl, setImageUrl] = useState("");
@@ -73,12 +69,10 @@ const ResumeCard = ({ resume, onDelete }: ResumeCardProps) => {
 
   const title = companyName?.trim() || jobTitle?.trim() || "General review";
   const subtitle = companyName?.trim() ? jobTitle?.trim() : jobTitle?.trim() ? "" : "No job posting";
-  const verdict = feedback ? verdictFor(feedback.overallScore) : null;
-  const fixes = feedback
-    ? [feedback.ATS, feedback.toneAndStyle, feedback.content, feedback.structure, feedback.skills]
-        .flatMap((c) => c.tips)
-        .filter((t) => t.type === "improve").length
-    : 0;
+  const points = feedback ? computePoints(feedback, statuses, progress?.disputes) : null;
+  const verdict = points ? verdictFor(points.current) : null;
+  const revision = resume.revision;
+  const fixes = feedback ? countFixes(feedback, statuses) : null;
 
   return (
     <motion.article
@@ -103,11 +97,28 @@ const ResumeCard = ({ resume, onDelete }: ResumeCardProps) => {
           )}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-surface to-transparent" />
 
-          {verdict && (
-            <span className={`absolute left-3 top-3 rounded-full border border-border bg-base/85 px-2.5 py-1 text-xs font-semibold ${verdict.text} backdrop-blur`}>
-              {verdict.label}
-            </span>
-          )}
+          <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+            {verdict && (
+              <span className={`rounded-full border border-border bg-base/85 px-2.5 py-1 text-xs font-semibold ${verdict.text} backdrop-blur`}>
+                {verdict.label}
+              </span>
+            )}
+            {revision && (
+              // which version this card is showing, in a gradient outline
+              <span
+                title={`Version ${revision.version}`}
+                className="rounded-full bg-gradient-to-r from-violet via-pink to-orange p-px shadow-[0_4px_16px_-4px_rgba(236,72,153,0.6)]"
+              >
+                <span className="flex items-center gap-1 rounded-full bg-base/90 px-2.5 py-[3px] text-xs font-bold tabular-nums text-ink backdrop-blur">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3 text-pink" aria-hidden>
+                    <path d="M12 3l9 5-9 5-9-5 9-5z" />
+                    <path d="M3 13l9 5 9-5" />
+                  </svg>
+                  v{revision.version}
+                </span>
+              </span>
+            )}
+          </div>
           <span className="absolute bottom-3 right-4 inline-flex items-center gap-1.5 text-sm font-semibold text-ink opacity-0 transition-all duration-300 group-hover:opacity-100">
             View feedback
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 transition-transform group-hover:translate-x-1">
@@ -125,7 +136,17 @@ const ResumeCard = ({ resume, onDelete }: ResumeCardProps) => {
             {subtitle && <p className="truncate text-sm text-muted">{subtitle}</p>}
           </div>
           {feedback ? (
-            <ScoreCircle score={feedback.overallScore} size={60} />
+            <div className="flex shrink-0 flex-col items-center gap-0.5">
+              <ScoreCircle score={points!.current} size={60} projected={points?.wonBack ? points.projected : undefined} />
+              {points && points.wonBack > 0 && (
+                <span
+                  className="text-gold whitespace-nowrap text-xs font-extrabold tabular-nums drop-shadow-[0_0_8px_rgba(251,191,36,0.55)]"
+                  title={`Projected ${points.projected} with the fixes you've resolved`}
+                >
+                  ↑ {points.projected}
+                </span>
+              )}
+            </div>
           ) : (
             <span className="rounded-full bg-badge-yellow px-3 py-1 text-xs font-semibold text-badge-yellow-text">
               Incomplete
@@ -136,15 +157,43 @@ const ResumeCard = ({ resume, onDelete }: ResumeCardProps) => {
         {/* meta */}
         <div className="mt-auto flex items-center justify-between gap-3 px-5 pb-4 pt-3 text-xs text-muted">
           <span>{createdAt ? `Analyzed ${timeAgo(createdAt)}` : "Analyzed earlier"}</span>
-          {feedback ? (
-            <span className="rounded-full bg-surface-2 px-2.5 py-1 font-semibold">
-              {fixes} {fixes === 1 ? "fix" : "fixes"}
-            </span>
+          {fixes ? (
+            fixes.total > 0 && fixes.open === 0 ? (
+              <span className="rounded-full bg-badge-green px-2.5 py-1 font-semibold text-badge-green-text">✓ All fixes handled</span>
+            ) : (
+              <span className="rounded-full bg-surface-2 px-2.5 py-1 font-semibold">
+                {fixes.open < fixes.total ? `${fixes.open} of ${fixes.total} fixes left` : `${fixes.total} ${fixes.total === 1 ? "fix" : "fixes"}`}
+              </span>
+            )
           ) : (
             <span>Analysis didn't finish</span>
           )}
         </div>
       </Link>
+
+      {/* every version, oldest first; a sibling of the card's link (links can't nest) */}
+      {versions.length > 1 && (
+        <nav aria-label="Versions" className="flex flex-wrap items-center gap-1.5 border-t border-border px-5 py-3 text-xs">
+          <span className="mr-1 text-muted">Versions</span>
+          {versions.map(({ resume: v, score }, i) => {
+            const current = v.id === id;
+            return (
+              <span key={v.id} className="flex items-center gap-1.5">
+                {i > 0 && <span aria-hidden className="text-muted/60">→</span>}
+                <Link
+                  to={`/resume/${v.id}`}
+                  aria-current={current ? 'page' : undefined}
+                  className={`rounded-full px-2 py-1 tabular-nums transition-colors ${
+                    current ? 'bg-surface-2 font-bold text-ink ring-1 ring-border' : 'text-muted hover:bg-surface-2/60 hover:text-ink'
+                  }`}
+                >
+                  v{v.revision?.version ?? 1} <span className="font-semibold">{score ?? '–'}</span>
+                </Link>
+              </span>
+            );
+          })}
+        </nav>
+      )}
 
       {/* delete: a sibling of the link (a button can't live inside an <a>) */}
       <button
@@ -173,9 +222,10 @@ const ResumeCard = ({ resume, onDelete }: ResumeCardProps) => {
               <TrashIcon />
             </span>
             <div className="flex flex-col gap-1">
-              <p className="text-lg font-semibold text-ink">Delete this analysis?</p>
+              <p className="text-lg font-semibold text-ink">{versions.length > 1 ? `Delete all ${versions.length} versions?` : 'Delete this analysis?'}</p>
               <p className="max-w-xs text-sm text-muted">
-                This removes the resume, its preview and all feedback for <span className="text-ink">{title}</span>. It can't be undone.
+                {versions.length > 1 ? 'This removes every version of the resume' : 'This removes the resume'}, its preview and all feedback for{' '}
+                <span className="text-ink">{title}</span>. It can't be undone.
               </p>
               {deleteError && <p className="text-sm font-semibold text-badge-red-text">Couldn't delete it. Try again.</p>}
             </div>

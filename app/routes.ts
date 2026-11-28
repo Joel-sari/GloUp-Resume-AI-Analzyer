@@ -5,4 +5,6 @@ export default [
   route("/auth", "routes/auth.tsx"),
   route("/upload", "routes/upload.tsx"),
   route("/resume/:id", "routes/resume.tsx"),
+  // server-only endpoint: reads a job posting from a link
+  route("/api/job-import", "routes/api.job-import.ts"),
 ] satisfies RouteConfig;

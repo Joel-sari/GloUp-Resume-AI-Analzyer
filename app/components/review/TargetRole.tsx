@@ -5,6 +5,8 @@ interface TargetRoleProps {
   jobTitle?: string;
   companyName?: string;
   jobDescription?: string;
+  /** Link to the original posting, when it was imported from one. */
+  jobUrl?: string;
 }
 
 /**
@@ -12,7 +14,7 @@ interface TargetRoleProps {
  * When there's a posting, the chip opens it in a modal (native <dialog>:
  * Esc to close, focus trapping and a backdrop for free).
  */
-const TargetRole = ({ jobTitle, companyName, jobDescription }: TargetRoleProps) => {
+const TargetRole = ({ jobTitle, companyName, jobDescription, jobUrl }: TargetRoleProps) => {
   const ref = useRef<HTMLDialogElement>(null);
   const title = jobTitle?.trim();
   const company = companyName?.trim();
@@ -65,6 +67,19 @@ const TargetRole = ({ jobTitle, companyName, jobDescription }: TargetRoleProps) 
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">The posting</p>
               {label && <p className="text-lg font-semibold text-ink">{label}</p>}
+              {jobUrl && (
+                <a
+                  href={jobUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
+                >
+                  Open the original posting
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3">
+                    <path d="M7 17L17 7M9 7h8v8" />
+                  </svg>
+                </a>
+              )}
             </div>
             <button
               type="button"

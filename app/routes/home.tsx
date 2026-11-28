@@ -9,6 +9,9 @@ import ResumeCard from "~/components/home/ResumeCard";
 import AuroraBackground from "~/components/layout/AuroraBackground";
 import { useCardSpotlight } from "~/lib/useCardSpotlight";
 import { useDisplayName } from "~/lib/profile";
+import { deleteProgress, readAllProgress, type ResumeProgress } from "~/lib/progress";
+import { computePoints } from "~/lib/points";
+import { groupVersions, type VersionGroup } from "~/lib/versions";
 
 export function meta({}: Route.MetaArgs) {
   return [
@@ -34,6 +37,8 @@ export default function Home() {
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [loadingResumes, setLoadingResumes] = useState(true);
   const [sortBy, setSortBy] = useState<"newest" | "score">("newest");
+  // resume id → which of its fixes were resolved or skipped, and any rechecks
+  const [progress, setProgress] = useState<Record<string, ResumeProgress>>({});
 
   // glow on whichever card the cursor is over
   useCardSpotlight();
@@ -45,8 +50,14 @@ export default function Home() {
     // Real failures throw. `undefined` means Puter isn't loaded; `false` is an explicit no.
     const result = await kv.delete(`resume:${resume.id}`);
     if (result === undefined || result === false) throw new Error("Could not delete the record");
-    await Promise.allSettled([fs.delete(resume.resumePath), fs.delete(resume.imagePath)]);
+    await Promise.allSettled([fs.delete(resume.resumePath), fs.delete(resume.imagePath), deleteProgress(resume.id)]);
     setResumes((list) => list.filter((r) => r.id !== resume.id));
+  };
+
+  // A card holds every version of a resume for one job, so deleting it
+  // deletes them all, newest first (if one fails, the older ones stay).
+  const deleteGroup = async (group: VersionGroup) => {
+    for (const version of [...group.versions].reverse()) await deleteResume(version);
   };
 
   useEffect(() => {
@@ -75,6 +86,9 @@ export default function Home() {
       // newest first; records from before createdAt existed go last
       parsed.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
       if (!cancelled) setResumes(parsed);
+      // progress is extra: if it can't be read, cards just show their full fix count
+      const statuses = await readAllProgress().catch(() => ({}));
+      if (!cancelled) setProgress(statuses);
     };
 
     loadResumes()
@@ -85,18 +99,25 @@ export default function Home() {
     };
   }, [isLoading, auth.isAuthenticated]);
 
-  const count = resumes.length;
-  // stats only count analyses that finished
-  const scores = resumes.flatMap((r) => (r.feedback ? [r.feedback.overallScore] : []));
+  // one card per resume and job: its versions grouped, the newest on top
+  const groups = groupVersions(resumes);
+  const count = groups.length;
+  // the real score: what the AI gave plus points from rechecks the user won
+  const currentScore = (r: Resume) =>
+    r.feedback ? computePoints(r.feedback, progress[r.id]?.statuses, progress[r.id]?.disputes).current : -1;
+  // stats count each card's latest version, and only analyses that finished
+  const scores = groups.flatMap(({ latest }) => (latest.feedback ? [currentScore(latest)] : []));
   const average = scores.length
     ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
     : 0;
   const best = scores.length ? Math.max(...scores) : 0;
 
+  // newest = the latest upload in each group
+  const lastUpload = (g: VersionGroup) => Math.max(...g.versions.map((r) => r.createdAt ?? 0));
   const sorted =
     sortBy === "score"
-      ? [...resumes].sort((a, b) => (b.feedback?.overallScore ?? -1) - (a.feedback?.overallScore ?? -1))
-      : resumes; // already newest first
+      ? [...groups].sort((a, b) => currentScore(b.latest) - currentScore(a.latest))
+      : [...groups].sort((a, b) => lastUpload(b) - lastUpload(a));
 
   return (
     <MotionConfig reducedMotion="user">
@@ -213,15 +234,20 @@ export default function Home() {
                   </motion.li>
 
                   <AnimatePresence mode="popLayout">
-                    {sorted.map((resume, i) => (
+                    {sorted.map((group, i) => (
                       <motion.li
-                        key={resume.id}
+                        key={group.id}
                         layout
                         initial={{ opacity: 0, y: 28 }}
                         animate={{ opacity: 1, y: 0, transition: { duration: 0.6, delay: 0.45 + i * 0.08, ease: [0.22, 1, 0.36, 1] } }}
                         exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.3 } }}
                       >
-                        <ResumeCard resume={resume} onDelete={deleteResume} />
+                        <ResumeCard
+                          resume={group.latest}
+                          progress={progress[group.latest.id]}
+                          versions={group.versions.map((r) => ({ resume: r, score: r.feedback ? currentScore(r) : null }))}
+                          onDelete={() => deleteGroup(group)}
+                        />
                       </motion.li>
                     ))}
                   </AnimatePresence>

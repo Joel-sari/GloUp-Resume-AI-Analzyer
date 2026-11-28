@@ -1,14 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import FileUploader from "~/components/upload/FileUploader";
+import JobLinkImport from "~/components/upload/JobLinkImport";
+import type { ImportedJob } from "~/lib/jobImport/importJob";
 import Navbar from "~/components/layout/Navbar";
 import Footer from "~/components/layout/Footer";
 import AuroraBackground from "~/components/layout/AuroraBackground";
 import AnalysisProgress, { type AnalysisStep } from "~/components/upload/AnalysisProgress";
 import { usePuterStore } from "~/lib/puter";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
+import CompanyLogo from "~/components/ui/CompanyLogo";
+import SameJobDialog, { type SameJobMatch } from "~/components/upload/SameJobDialog";
+import { findSameJob } from "~/lib/versions";
+import { readResumeProgress, seedProgress, type ResumeProgress } from "~/lib/progress";
+import { applyHistory, buildHistory, checkWording, snapshotPrevious } from "~/lib/revision";
 import { convertPdfToImage } from "~/lib/pdftoimg";
-import { computeChecks, extractPdfText } from "~/lib/resumeChecks";
+import { computeChecks, extractPdfText, MAX_RESUME_TEXT } from "~/lib/resumeChecks";
 import { describeError, readFeedback } from "~/lib/feedback";
 import { generateUUID } from "~/lib/utils";
 import { FEEDBACK_SCHEMA_VERSION, prepareInstructions } from "~/constants";
@@ -23,8 +30,14 @@ export function meta() {
   ];
 }
 
+const REVISE_STEPS = [
+  { n: "01", title: "Same job", body: "Carried over from your last version." },
+  { n: "02", title: "Drop the new PDF", body: "Your edited resume, up to 20 MB." },
+  { n: "03", title: "See what changed", body: "New score, side by side with the old." },
+];
+
 const STEPS = [
-  { n: "01", title: "Paste the job", body: "Company, title and the posting." },
+  { n: "01", title: "Add the job", body: "Paste a link, or the posting itself." },
   { n: "02", title: "Drop your PDF", body: "One resume, up to 20 MB." },
   { n: "03", title: "Get your score", body: "ATS match plus line-by-line fixes." },
 ];
@@ -43,6 +56,7 @@ const ANALYSIS_STEPS: (AnalysisStep & { at: number })[] = [
 // While waiting on the model, creep the bar from the analyze step toward this
 // ceiling so the UI keeps moving. It jumps to 100 when the response lands.
 const ANALYZE_CEILING = 90;
+
 
 const fadeUp = (delay: number) => ({
   initial: { opacity: 0, y: 18 },
@@ -63,11 +77,97 @@ const Upload = () => {
   const [error, setError] = useState<string | null>(null);
   const creepTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // What was last submitted: the form unmounts while processing, so this
-  // refills it after "Try again".
-  const [draft, setDraft] = useState({ companyName: "", jobTitle: "", jobDescription: "" });
+  // The job fields. They live here (not in the form) so they survive the form
+  // unmounting while processing, and so a link import can fill them in.
+  const [fields, setFields] = useState({ companyName: "", jobTitle: "", jobDescription: "" });
+  // the posting's link, when it was imported from one
+  const [jobUrl, setJobUrl] = useState<string | undefined>();
+  const setField = (name: keyof typeof fields) => (e: { target: { value: string } }) =>
+    setFields((f) => ({ ...f, [name]: e.target.value }));
+
+  // while a link import runs the fields shimmer; when it lands they glow briefly
+  const [importing, setImporting] = useState(false);
+  const [justFilled, setJustFilled] = useState(false);
+  useEffect(() => {
+    if (!justFilled) return;
+    const timer = setTimeout(() => setJustFilled(false), 1600);
+    return () => clearTimeout(timer);
+  }, [justFilled]);
+
+  const handleImport = (job: ImportedJob) => {
+    setFields({ companyName: job.companyName, jobTitle: job.jobTitle, jobDescription: job.description });
+    setJobUrl(job.url);
+    setJustFilled(true);
+  };
+
+  // "Paste it instead" from a failed import: jump to the description box
+  const focusDescription = () => {
+    const box = document.getElementById("job-description");
+    box?.scrollIntoView({ behavior: "smooth", block: "center" });
+    box?.focus({ preventScroll: true });
+  };
+
+  const fieldState = (placeholder: string, extra = "") => ({
+    readOnly: importing,
+    placeholder: importing ? "Importing…" : placeholder,
+    className: `${extra} transition-[border-color,box-shadow,opacity] duration-500 ${
+      importing ? "animate-pulse cursor-wait motion-reduce:animate-none" : ""
+    } ${justFilled ? "border-accent/60! shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_22%,transparent)]" : ""}`,
+  });
+  // "Upload revised version" lands here with ?revise=<id>: load that version so
+  // the job carries over and the new analysis can be compared with it.
+  const [searchParams] = useSearchParams();
+  const reviseId = searchParams.get("revise");
+  const [revising, setRevising] = useState<{ parent: Resume; progress: ResumeProgress } | null>(null);
+  const [reviseMissing, setReviseMissing] = useState(false);
+  const [editJob, setEditJob] = useState(false);
+  const nextVersion = revising ? (revising.parent.revision?.version ?? 1) + 1 : 1;
+
+  useEffect(() => {
+    if (!reviseId || isLoading || !auth.isAuthenticated) return;
+    let cancelled = false;
+    (async () => {
+      const raw = await kv.get(`resume:${reviseId}`);
+      const parent = raw ? (JSON.parse(raw) as Resume) : null;
+      // a version that never got its analysis has nothing to compare with
+      if (!parent?.feedback) {
+        if (!cancelled) setReviseMissing(true);
+        return;
+      }
+      const progress = await readResumeProgress(reviseId).catch(() => ({ statuses: {}, disputes: {} }));
+      if (cancelled) return;
+      setRevising({ parent, progress });
+      setFields({ companyName: parent.companyName ?? "", jobTitle: parent.jobTitle ?? "", jobDescription: parent.jobDescription ?? "" });
+      setJobUrl(parent.jobUrl);
+    })().catch(() => !cancelled && setReviseMissing(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [reviseId, isLoading, auth.isAuthenticated]);
+
   // The record saved by the last attempt, reused when retrying with the same PDF.
   const savedAttempt = useRef<{ file: File; record: Resume } | null>(null);
+
+  // Earlier analyses, loaded in the background so submitting can check for
+  // the same job right away (and offer to save this as its next version).
+  const existing = useRef<Promise<Resume[]> | null>(null);
+  const loadExisting = () =>
+    (existing.current ??= (async () => {
+      const items = ((await kv.list("resume:*", true)) ?? []) as KVItem[];
+      return items.flatMap((item) => {
+        if (!item.key?.startsWith("resume:")) return [];
+        try {
+          return [JSON.parse(item.value) as Resume];
+        } catch {
+          return [];
+        }
+      });
+    })().catch(() => []));
+  useEffect(() => {
+    if (!isLoading && auth.isAuthenticated && !reviseId) loadExisting();
+  }, [isLoading, auth.isAuthenticated, reviseId]);
+  const [sameJob, setSameJob] = useState<SameJobMatch | null>(null);
+  const [checkingSameJob, setCheckingSameJob] = useState(false);
 
   // Managing the file state
   const [file, setFile] = useState<File | null>(null);
@@ -88,7 +188,7 @@ const Upload = () => {
 
   // not signed in → sign in first, then come back here
   useEffect(() => {
-    if (!isLoading && !auth.isAuthenticated) navigate("/auth?next=/upload");
+    if (!isLoading && !auth.isAuthenticated) navigate(`/auth?next=${encodeURIComponent(reviseId ? `/upload?revise=${reviseId}` : "/upload")}`);
   }, [isLoading, auth.isAuthenticated, navigate]);
 
   // Advance the progress card to a named stage.
@@ -104,19 +204,24 @@ const Upload = () => {
     setError(message);
   };
 
-  const handleAnalyze = async ({ companyName, jobTitle, jobDescription, file }: { companyName: string; jobTitle: string; jobDescription: string; file: File }) => {
+  const handleAnalyze = async (
+    { companyName, jobTitle, jobDescription, file }: { companyName: string; jobTitle: string; jobDescription: string; file: File },
+    // set when the user chose to save this as the next version of an earlier analysis
+    asVersionOf?: SameJobMatch,
+  ) => {
+    const prior = asVersionOf ?? revising;
+    const version = prior ? (prior.parent.revision?.version ?? 1) + 1 : 1;
     setIsProcessing(true);
     setError(null);
-    setDraft({ companyName, jobTitle, jobDescription });
 
     // retrying with the same PDF: keep its id and files instead of adding another card
     const previous = savedAttempt.current?.file === file ? savedAttempt.current.record : null;
 
     try {
-      let stored: Pick<Resume, "resumePath" | "imagePath" | "checks">;
+      let stored: Pick<Resume, "resumePath" | "imagePath" | "checks" | "resumeText"> & { wording?: ResumeRevision["wording"] };
 
       if (previous) {
-        stored = previous;
+        stored = { ...previous, wording: previous.revision?.wording };
       } else {
         goToStep("upload", "Uploading your resume...");
         // we are uploading the file to puter storage, fs => file storage
@@ -129,6 +234,7 @@ const Upload = () => {
           convertPdfToImage(file),
           extractPdfText(file),
         ]);
+        if (imageFile.imageUrl) URL.revokeObjectURL(imageFile.imageUrl); // only the file is used here
         if (!imageFile.file) return fail(imageFile.error ?? "Failed to convert the PDF.");
 
         goToStep("preview", "Uploading the preview...");
@@ -140,11 +246,22 @@ const Upload = () => {
           imagePath: uploadedImage.path,
           // text checks are a bonus: if extraction failed, the page just hides them
           checks: pdfText ? computeChecks(pdfText) : undefined,
+          // rechecks send this instead of the PDF (much cheaper than page images)
+          resumeText: pdfText?.text ? pdfText.text.slice(0, MAX_RESUME_TEXT) : undefined,
+          // a revision: which of the previous version's resolved wording fixes made it into this PDF
+          wording:
+            prior?.parent.feedback && pdfText
+              ? checkWording(prior.parent.feedback, prior.progress, pdfText.text)
+              : undefined,
         };
       }
 
       goToStep("save", "Saving details...");
       const uuid = previous?.id ?? generateUUID();
+      const snapshot = prior ? snapshotPrevious(prior.parent, prior.progress, { companyName, jobTitle, jobDescription }) : null;
+      // memory: what the user decided on the last version. Only for the same
+      // job, since a correction about fit for one job may not hold for another.
+      const history = prior && snapshot?.sameJob ? buildHistory(prior.parent, prior.progress) : [];
       const resumeData: Resume = {
         id: uuid,
         resumePath: stored.resumePath,
@@ -152,8 +269,22 @@ const Upload = () => {
         companyName,
         jobTitle,
         jobDescription,
+        jobUrl,
         feedback: null,
         checks: stored.checks,
+        resumeText: stored.resumeText,
+        revision:
+          prior && snapshot
+            ? {
+                parentId: prior.parent.id,
+                // older versions saved no rootId; their parent is version 1 in practice
+                rootId: prior.parent.revision?.rootId ?? prior.parent.revision?.parentId ?? prior.parent.id,
+                version,
+                previous: snapshot,
+                wording: stored.wording,
+                history: history.length ? history : undefined,
+              }
+            : undefined,
         createdAt: Date.now(),
         schemaVersion: FEEDBACK_SCHEMA_VERSION,
       };
@@ -171,7 +302,7 @@ const Upload = () => {
       const feedback = await ai.feedback(
         stored.resumePath,
         // string of instructions to give to the AI
-        prepareInstructions({ jobTitle, jobDescription }),
+        prepareInstructions({ jobTitle, jobDescription, history }),
       );
       stopCreep();
       if (!feedback) return fail("The AI did not return a response.");
@@ -180,6 +311,17 @@ const Upload = () => {
 
       // checks why the model stopped, then parses and validates the reply
       resumeData.feedback = readFeedback(feedback);
+
+      // hold the AI to the history: link its tips to the earlier ones, and
+      // start this version with the old passes and corrections in place
+      if (history.length) {
+        const carried = applyHistory(resumeData.feedback, history);
+        resumeData.feedback = carried.feedback;
+        if (Object.keys(carried.progress.statuses).length || Object.keys(carried.progress.disputes).length) {
+          // not fatal: without it the new version just starts with everything open
+          await seedProgress(uuid, carried.progress).catch((err) => console.error("Couldn't carry over progress", err));
+        }
+      }
 
       await kv.set(kvKey, JSON.stringify(resumeData));
 
@@ -194,27 +336,41 @@ const Upload = () => {
     }
   };
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const form = e.currentTarget.closest("form");
+    // the button is disabled without a PDF, but Enter in a field can still submit
+    if (!file || checkingSameJob) return;
+    // Already analyzed this job? Ask before making a second card. Not when
+    // revising (that's already a version) or retrying the same PDF.
+    if (!revising && savedAttempt.current?.file !== file) {
+      setCheckingSameJob(true);
+      try {
+        const group = findSameJob(await loadExisting(), fields);
+        if (group) {
+          const progress = await readResumeProgress(group.latest.id).catch(() => ({ statuses: {}, disputes: {} }));
+          setSameJob({ parent: group.latest, progress });
+          return;
+        }
+      } catch (err) {
+        console.error("Couldn't check for an earlier analysis", err); // not fatal: just analyze
+      } finally {
+        setCheckingSameJob(false);
+      }
+    }
+    handleAnalyze({ ...fields, file });
+  };
 
-    // if doesnt exist exit out of it
-    if (!form) return;
-    const formData = new FormData(form);
+  const saveAsVersion = () => {
+    if (!sameJob || !file) return;
+    setRevising(sameJob); // the page now reads "Version N"
+    setSameJob(null);
+    handleAnalyze({ ...fields, file }, sameJob);
+  };
 
-    const companyName = formData.get("company-name") as string;
-    const jobTitle = formData.get("job-title") as string;
-    const jobDescription = formData.get("job-description") as string;
-
-    
-    // if the pdf file is not uploaded then we can do the following:
-    if(!file) return;
-
-    handleAnalyze( {companyName, jobTitle, jobDescription, file} )
-
-
-
-    
+  const keepSeparate = () => {
+    if (!file) return;
+    setSameJob(null);
+    handleAnalyze({ ...fields, file });
   };
 
   return (
@@ -232,17 +388,32 @@ const Upload = () => {
                 className="inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-accent"
               >
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-                New analysis
+                {revising ? `Version ${nextVersion}` : "New analysis"}
               </motion.span>
 
-              <motion.h1 {...fadeUp(0.1)}>
-                Get feedback to land your{" "}
-                <span className="text-gradient whitespace-nowrap">dream job</span>
-              </motion.h1>
-
-              <motion.h2 {...fadeUp(0.2)}>
-                Drop your resume for an ATS score and improvement tips.
-              </motion.h2>
+              {revising ? (
+                <>
+                  <motion.h1 {...fadeUp(0.1)}>
+                    Upload your <span className="text-gradient whitespace-nowrap">revised resume</span>
+                  </motion.h1>
+                  <motion.h2 {...fadeUp(0.2)}>Same job, new version. We'll show you what changed.</motion.h2>
+                </>
+              ) : (
+                <>
+                  <motion.h1 {...fadeUp(0.1)}>
+                    Get feedback to land your{" "}
+                    <span className="text-gradient whitespace-nowrap">dream job</span>
+                  </motion.h1>
+                  <motion.h2 {...fadeUp(0.2)}>
+                    Drop your resume for an ATS score and improvement tips.
+                  </motion.h2>
+                </>
+              )}
+              {reviseMissing && (
+                <p className="text-sm text-badge-yellow-text">
+                  We couldn't find the version you're revising, so this will be a new analysis.
+                </p>
+              )}
             </div>
 
             <AnimatePresence mode="wait">
@@ -279,7 +450,7 @@ const Upload = () => {
                 >
                   {/* how it works */}
                   <div className="grid gap-3 sm:grid-cols-3">
-                    {STEPS.map((step, i) => (
+                    {(revising ? REVISE_STEPS : STEPS).map((step, i) => (
                       <motion.div
                         key={step.n}
                         {...fadeUp(0.35 + i * 0.08)}
@@ -301,6 +472,39 @@ const Upload = () => {
                       onSubmit={handleSubmit}
                       className="!gap-5 rounded-[27px] bg-surface/90 p-6 backdrop-blur-xl sm:p-8"
                     >
+                      {revising && !editJob ? (
+                        // revising: the job carries over, folded away so the PDF is the focus
+                        <div className="flex w-full items-center gap-3 rounded-2xl border border-border bg-surface-2/50 p-3">
+                          <CompanyLogo name={fields.companyName || fields.jobTitle} size={40} />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">Same job as before</p>
+                            <p className="truncate font-semibold text-ink">
+                              {[fields.jobTitle, fields.companyName].filter(Boolean).join(" at ") || "General review (no job)"}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setEditJob(true)}
+                            className="shrink-0 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-muted transition-colors hover:border-accent/50 hover:text-ink"
+                          >
+                            Change
+                          </button>
+                        </div>
+                      ) : (
+                      <>
+                      {revising && (
+                        <p className="w-full rounded-2xl border border-badge-yellow-text/30 bg-badge-yellow px-4 py-2.5 text-sm text-badge-yellow-text">
+                          With a different job, the scores won't line up exactly with version {nextVersion - 1}.
+                        </p>
+                      )}
+                      <JobLinkImport onImport={handleImport} onLoadingChange={setImporting} onFallback={focusDescription} />
+
+                      <div className="flex w-full items-center gap-3 text-xs font-semibold uppercase tracking-[0.16em] text-muted">
+                        <span className="h-px flex-1 bg-border" />
+                        {jobUrl ? "Check the details" : "or fill it in"}
+                        <span className="h-px flex-1 bg-border" />
+                      </div>
+
                       <div className="grid w-full gap-5 sm:grid-cols-2">
                         <div className="form-div">
                           <label htmlFor="company-name">Company name</label>
@@ -308,8 +512,9 @@ const Upload = () => {
                             id="company-name"
                             type="text"
                             name="company-name"
-                            placeholder="e.g. Stripe"
-                            defaultValue={draft.companyName}
+                            {...fieldState("e.g. Stripe")}
+                            value={fields.companyName}
+                            onChange={setField("companyName")}
                             autoComplete="organization"
                           />
                         </div>
@@ -319,8 +524,9 @@ const Upload = () => {
                             id="job-title"
                             type="text"
                             name="job-title"
-                            placeholder="e.g. Frontend Engineer"
-                            defaultValue={draft.jobTitle}
+                            {...fieldState("e.g. Frontend Engineer")}
+                            value={fields.jobTitle}
+                            onChange={setField("jobTitle")}
                             autoComplete="organization-title"
                           />
                         </div>
@@ -332,11 +538,13 @@ const Upload = () => {
                           id="job-description"
                           rows={6}
                           name="job-description"
-                          placeholder="Paste the full posting — requirements, responsibilities, nice-to-haves. The more we see, the sharper the feedback."
-                          className="resize-y"
-                          defaultValue={draft.jobDescription}
+                          {...fieldState("Paste the full posting — requirements, responsibilities, nice-to-haves. The more we see, the sharper the feedback.", "resize-y")}
+                          value={fields.jobDescription}
+                          onChange={setField("jobDescription")}
                         />
                       </div>
+                      </>
+                      )}
 
                       <div className="form-div">
                         <label htmlFor="uploader">Resume</label>
@@ -346,11 +554,11 @@ const Upload = () => {
                       <motion.button
                         className="primary-button flex items-center justify-center gap-2 py-4 text-lg font-semibold hover:primary-gradient-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
                         type="submit"
-                        disabled={!file}
+                        disabled={!file || checkingSameJob}
                         whileHover={file ? { scale: 1.02 } : undefined}
                         whileTap={file ? { scale: 0.98 } : undefined}
                       >
-                        Analyze resume
+                        {checkingSameJob ? "Checking…" : "Analyze resume"}
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
                           <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />
                         </svg>
@@ -365,6 +573,7 @@ const Upload = () => {
                 </motion.div>
               )}
             </AnimatePresence>
+            <SameJobDialog match={sameJob} file={file} onVersion={saveAsVersion} onSeparate={keepSeparate} onCancel={() => setSameJob(null)} />
           </section>
           <Footer />
         </div>

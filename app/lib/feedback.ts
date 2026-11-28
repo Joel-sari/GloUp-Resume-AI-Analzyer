@@ -80,6 +80,11 @@ const strList = (value: unknown) =>
   Array.isArray(value) ? value.map(str).filter(Boolean) : [];
 
 const IMPACTS = ["high", "medium", "low"];
+
+// Location never counts against a candidate (see the prompt). Older analyses
+// may still list it as a requirement, so those are dropped on load.
+const LOCATION_REQUIREMENT =
+  /\b(relocat\w*|on-?site|in-office|in office|in-person|commut\w*|time ?zones?|located in|based in|live (in|near)|reside\w*|work authori[sz]ation|authori[sz]ed to work|(visa|immigration) sponsorship|sponsor\w* (a |your |for )?(work )?visas?|work visas?|citizenship)\b/i;
 const STATUSES = ["met", "partial", "missing"];
 
 const normalizeTip = (raw: any): FeedbackTip | null => {
@@ -95,6 +100,7 @@ const normalizeTip = (raw: any): FeedbackTip | null => {
     impact: type === "improve" && IMPACTS.includes(impact) ? (impact as TipImpact) : undefined,
     quote: str(raw?.quote) || undefined,
     suggestion: str(raw?.suggestion) || undefined,
+    previousId: str(raw?.previousId) || undefined,
   };
 };
 
@@ -112,8 +118,11 @@ const normalizeCategory = (raw: any): FeedbackCategory => ({
 export const normalizeFeedback = (raw: any): Feedback | null => {
   if (!raw || typeof raw !== "object" || raw.overallScore === undefined) return null;
 
+  const overallScore = clampScore(raw.overallScore);
   return {
-    overallScore: clampScore(raw.overallScore),
+    overallScore,
+    // older records don't have it; a potential below the score makes no sense
+    potentialScore: raw.potentialScore === undefined ? undefined : Math.max(overallScore, clampScore(raw.potentialScore)),
     headline: str(raw.headline) || undefined,
     ATS: normalizeCategory(raw.ATS),
     toneAndStyle: normalizeCategory(raw.toneAndStyle),
@@ -130,7 +139,7 @@ export const normalizeFeedback = (raw: any): Feedback | null => {
             status: STATUSES.includes(str(r?.status).toLowerCase()) ? str(r.status).toLowerCase() : "partial",
             evidence: str(r?.evidence),
           }))
-          .filter((r: JobRequirement) => r.requirement)
+          .filter((r: JobRequirement) => r.requirement && !LOCATION_REQUIREMENT.test(r.requirement))
       : undefined,
   };
 };

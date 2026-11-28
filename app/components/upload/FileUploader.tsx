@@ -105,7 +105,7 @@ const FileUploader = ({ file = null, onFileSelect }: FileUploaderProps) => {
                   <path d="M20 16v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3" />
                 </svg>
               </motion.span>
-              <p className="text-base text-muted">
+              <p className="text-[1rem] text-muted">
                 {isDragActive ? (
                   <span className="font-semibold text-ink">Drop it here</span>
                 ) : (

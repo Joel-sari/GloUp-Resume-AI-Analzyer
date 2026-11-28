@@ -40,8 +40,10 @@ export async function convertPdfToImage(file: File): Promise<PdfConversionResult
     const pdf = await lib.getDocument({ data: arrayBuffer }).promise;
     const page = await pdf.getPage(1);
 
-    // Scale up so the image is crisp enough for the AI to read small text.
-    const viewport = page.getViewport({ scale: 4 });
+    // The image is only the on-screen preview (the AI reads the PDF itself).
+    // 2.5x stays sharp on retina screens at the sizes we show it, at about a
+    // quarter of the bytes of 4x and several times faster to render.
+    const viewport = page.getViewport({ scale: 2.5 });
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
 
@@ -56,8 +58,9 @@ export async function convertPdfToImage(file: File): Promise<PdfConversionResult
 
     await page.render({ canvas, canvasContext: context, viewport }).promise;
 
+    // WebP is a fraction of PNG's size; browsers that can't encode it give PNG back
     const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/png", 1.0)
+      canvas.toBlob(resolve, "image/webp", 0.9)
     );
 
     if (!blob) {
@@ -65,7 +68,8 @@ export async function convertPdfToImage(file: File): Promise<PdfConversionResult
     }
 
     const originalName = file.name.replace(/\.pdf$/i, "");
-    const imageFile = new File([blob], `${originalName}.png`, { type: "image/png" });
+    const extension = blob.type === "image/webp" ? "webp" : "png";
+    const imageFile = new File([blob], `${originalName}.${extension}`, { type: blob.type || "image/png" });
 
     return {
       imageUrl: URL.createObjectURL(blob),

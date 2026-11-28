@@ -8,6 +8,10 @@ import Navbar from '~/components/layout/Navbar';
 import Footer from '~/components/layout/Footer';
 import AuroraBackground from '~/components/layout/AuroraBackground';
 import ScoreCircle from '~/components/score/ScoreCircle';
+import ProjectionCard from '~/components/score/ProjectionCard';
+import PointsBreakdown from '~/components/review/PointsBreakdown';
+import RecheckDialog from '~/components/review/RecheckDialog';
+import CompareCard from '~/components/review/CompareCard';
 import FixDeck from '~/components/review/FixDeck';
 import JobMatch from '~/components/review/JobMatch';
 import QuickChecks from '~/components/review/QuickChecks';
@@ -18,6 +22,10 @@ import TargetRole from '~/components/review/TargetRole';
 import { usePuterStore } from '~/lib/puter';
 import { normalizeFeedback } from '~/lib/feedback';
 import { verdictFor } from '~/lib/score';
+import { countFixes, useFixProgress } from '~/lib/progress';
+import { computePoints } from '~/lib/points';
+import { useRecheck } from '~/lib/recheck';
+import { extractPdfText, MAX_RESUME_TEXT } from '~/lib/resumeChecks';
 import { useCardSpotlight } from '~/lib/useCardSpotlight';
 
 
@@ -55,8 +63,15 @@ const Resume = () => {
 
   const [imageUrl, setImageUrl] = useState('');
   const [resumeUrl, setResumeUrl] = useState("");
+  // the PDF's place in Puter storage, which a recheck attaches for the AI to re-read
+  const [resumePath, setResumePath] = useState("");
+  // the PDF's text, for rechecks (saved at upload; read from the PDF for older analyses)
+  const [resumeText, setResumeText] = useState<string | undefined>();
+  // set when this is a revised version; the earlier version may have been deleted since
+  const [revision, setRevision] = useState<ResumeRevision | undefined>();
+  const [previousExists, setPreviousExists] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [job, setJob] = useState<{ companyName?: string; jobTitle?: string; jobDescription?: string }>({});
+  const [job, setJob] = useState<Pick<Resume, "companyName" | "jobTitle" | "jobDescription" | "jobUrl">>({});
   const [checks, setChecks] = useState<ResumeChecks | undefined>();
   const [status, setStatus] = useState<Status>('loading');
   const [tab, setTab] = useState<TabKey>('fixes');
@@ -78,6 +93,28 @@ const Resume = () => {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  // open a tab, then scroll to a section inside it once the panel has swapped in
+  // "Start fixing": bring the flash cards into view, flash a ring so it's clear
+  // where you landed, and focus the deck so Space / R / S work right away
+  const startFixing = () => {
+    const wasOpen = tab === 'fixes';
+    setTab('fixes');
+    setTimeout(() => {
+      const deck = document.getElementById('fix-deck');
+      if (!deck) return;
+      deck.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      deck.focus({ preventScroll: true });
+      deck.classList.remove('deck-arrive');
+      void deck.offsetWidth; // restart the animation if it's clicked again
+      deck.classList.add('deck-arrive');
+    }, wasOpen ? 0 : 350);
+  };
+
+  const showSection = (next: TabKey, sectionId: string) => {
+    selectTab(next);
+    setTimeout(() => document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400);
+  };
 
   const selectTab = (next: TabKey) => {
     setTab(next);
@@ -109,23 +146,44 @@ const Resume = () => {
       if (!stored) return setStatus('missing');
 
       const data = JSON.parse(stored);
-      setJob({ companyName: data.companyName, jobTitle: data.jobTitle, jobDescription: data.jobDescription });
+      setJob({ companyName: data.companyName, jobTitle: data.jobTitle, jobDescription: data.jobDescription, jobUrl: data.jobUrl });
       setChecks(data.checks);
+      setResumePath(data.resumePath);
+      setResumeText(data.resumeText);
+      setRevision(data.revision);
+      if (data.revision?.parentId) {
+        kv.get(`resume:${data.revision.parentId}`).then((r) => !cancelled && setPreviousExists(Boolean(r)), () => {});
+      }
 
-      // now we can read by getting the blob and converting it
-      const resumeBlob = await fs.read(data.resumePath)
+      // the PDF and the preview image download together, not one after the other
+      // (the preview is only for the UI, so a missing one isn't fatal)
+      const [resumeBlob, imageBlob] = await Promise.all([
+        fs.read(data.resumePath),
+        fs.read(data.imagePath).catch(() => undefined),
+      ]);
       if (cancelled) return;
       if (!resumeBlob) return setStatus('missing');
 
       const pdfBlob = new Blob([resumeBlob], { type: 'application/pdf'})
+      // older analyses didn't save the text: read it once, in the background,
+      // and save it so later visits skip this (and rechecks can send text)
+      if (!data.resumeText) {
+        extractPdfText(new File([pdfBlob], 'resume.pdf', { type: 'application/pdf' }))
+          .then(async (t) => {
+            if (!t?.text) return;
+            const text = t.text.slice(0, MAX_RESUME_TEXT);
+            if (!cancelled) setResumeText(text);
+            // re-read so a newer save of the record isn't overwritten
+            const latest = await kv.get(`resume:${id}`);
+            if (latest) await kv.set(`resume:${id}`, JSON.stringify({ ...JSON.parse(latest), resumeText: text }));
+          })
+          .catch(() => {});
+      }
       const pdfUrl = URL.createObjectURL(pdfBlob);
       objectUrls.push(pdfUrl);
       // setting the state
       setResumeUrl(pdfUrl)
 
-      // the preview image is only for the UI, so a missing one isn't fatal
-      const imageBlob = await fs.read(data.imagePath);
-      if (cancelled) return;
       if (imageBlob) {
         const imgUrl = URL.createObjectURL(imageBlob);
         objectUrls.push(imgUrl);
@@ -152,17 +210,31 @@ const Resume = () => {
     };
   }, [id, isLoading]);
 
+  // which fixes the user has resolved or ignored (saved per resume)
+  useEffect(() => {
+    if (isLoading || !auth.isAuthenticated || !id) return;
+    void useFixProgress.getState().load(id);
+  }, [id, isLoading, auth.isAuthenticated]);
+  // a recheck dialog left open shouldn't follow you to another resume
+  useEffect(() => () => useRecheck.getState().close(), [id]);
+  const statuses = useFixProgress((s) => s.statuses);
+  const disputes = useFixProgress((s) => s.disputes);
+
   // counts across every category, for the hero line
   const allTips = feedback
     ? [feedback.ATS, feedback.toneAndStyle, feedback.content, feedback.structure, feedback.skills].flatMap((c) => c.tips ?? [])
     : [];
   const fixes = allTips.filter((t) => t.type === 'improve').length;
   const strengths = allTips.length - fixes;
-  const verdict = feedback ? verdictFor(feedback.overallScore) : null;
+  const openFixes = feedback ? countFixes(feedback, statuses).open : 0;
+  const points = feedback ? computePoints(feedback, statuses, disputes) : null;
+  // the real score includes points from rechecks the user won
+  const verdict = points ? verdictFor(points.current) : null;
+  const hasJob = Boolean(job.jobTitle?.trim() || job.jobDescription?.trim());
 
   const missingReqs = feedback?.requirements?.filter((r) => r.status === 'missing').length ?? 0;
   const tabs: { key: TabKey; label: string; count?: number }[] = [
-    { key: 'fixes', label: 'Fixes', count: fixes },
+    { key: 'fixes', label: 'Fixes', count: openFixes },
     { key: 'breakdown', label: 'Breakdown' },
     { key: 'ats', label: 'ATS' },
     ...(feedback?.requirements?.length ? [{ key: 'fit' as const, label: 'Role fit', count: missingReqs || undefined }] : []),
@@ -183,6 +255,15 @@ const Resume = () => {
                 <BackIcon />
                 Back to dashboard
               </Link>
+              <div className="flex flex-wrap items-center gap-2">
+              {status === 'ready' && (
+                <Link to={`/upload?revise=${id}`} className="back-button rounded-full px-4 py-2 text-sm font-semibold">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+                    <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
+                  </svg>
+                  Upload revised version
+                </Link>
+              )}
               {resumeUrl && (
                 <a
                   href={resumeUrl}
@@ -193,6 +274,7 @@ const Resume = () => {
                   Open PDF ↗
                 </a>
               )}
+              </div>
             </motion.div>
 
             {status === 'missing' ? (
@@ -213,7 +295,7 @@ const Resume = () => {
                   </motion.span>
                   <GlowHeadline />
                   <motion.div {...fadeUp(0.5)} className="max-w-full">
-                    <TargetRole jobTitle={job.jobTitle} companyName={job.companyName} jobDescription={job.jobDescription} />
+                    <TargetRole jobTitle={job.jobTitle} companyName={job.companyName} jobDescription={job.jobDescription} jobUrl={job.jobUrl} />
                   </motion.div>
                 </div>
 
@@ -236,10 +318,13 @@ const Resume = () => {
                           {/* score card, with a slowly rotating gradient ring */}
                           <div className="conic-ring rounded-[28px] p-[1.5px] shadow-[0_30px_90px_-30px_rgba(168,85,247,0.7)]">
                             <div className="flex flex-col items-center gap-4 rounded-[26.5px] bg-surface/95 p-5 backdrop-blur-xl sm:flex-row sm:gap-5">
-                              <ScoreCircle score={feedback.overallScore} />
+                              <ScoreCircle score={points!.current} projected={points?.wonBack ? points.projected : undefined} />
                               <div className="flex flex-1 flex-col gap-1.5 text-center sm:text-left">
                                 <span className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Overall score</span>
                                 <span className={`text-2xl font-bold ${verdict.text}`}>{verdict.label}</span>
+                                {points!.corrected > 0 && (
+                                  <span className="text-xs font-semibold text-[#fcd34d]">Includes +{points!.corrected} from corrections</span>
+                                )}
                                 {/* the AI's personal one-liner when we have it (v2), else the generic band text */}
                                 <span className={`text-sm leading-6 ${feedback.headline ? 'text-ink' : 'text-muted'}`}>
                                   {feedback.headline ?? verdict.blurb}
@@ -248,9 +333,15 @@ const Resume = () => {
                                   <button
                                     type="button"
                                     onClick={() => selectTab('fixes')}
-                                    className="rounded-full bg-badge-yellow px-3 py-1 text-sm font-semibold text-badge-yellow-text transition-transform hover:scale-105"
+                                    className={`rounded-full px-3 py-1 text-sm font-semibold transition-transform hover:scale-105 ${
+                                      fixes > 0 && openFixes === 0 ? 'bg-badge-green text-badge-green-text' : 'bg-badge-yellow text-badge-yellow-text'
+                                    }`}
                                   >
-                                    {fixes} {fixes === 1 ? 'fix' : 'fixes'} to make →
+                                    {fixes > 0 && openFixes === 0
+                                      ? `✓ All ${fixes} fixes handled`
+                                      : openFixes < fixes
+                                        ? `${openFixes} of ${fixes} fixes left →`
+                                        : `${fixes} ${fixes === 1 ? 'fix' : 'fixes'} to make →`}
                                   </button>
                                   <span className="rounded-full bg-badge-green px-3 py-1 text-sm font-semibold text-badge-green-text">
                                     {strengths} {strengths === 1 ? 'strength' : 'strengths'}
@@ -288,6 +379,21 @@ const Resume = () => {
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
                         >
+                          {revision && points && (
+                            <CompareCard revision={revision} current={points.current} feedback={feedback} previousExists={previousExists} />
+                          )}
+
+                          {points && (
+                            <ProjectionCard
+                              reviseHref={`/upload?revise=${id}`}
+                              summary={points}
+                              hasJob={hasJob}
+                              onOpenClick={() => selectTab('fixes')}
+                              onGapsClick={() => showSection('breakdown', 'points-gaps')}
+                              onStartFixing={startFixing}
+                            />
+                          )}
+
                           {/* tab bar: sticks to the top while you scroll a panel */}
                           <div ref={tabBarRef} className="sticky top-20 z-30 scroll-mt-24">
                             <div role="tablist" aria-label="Review sections" className="flex gap-1 overflow-x-auto rounded-full border border-border bg-surface/85 p-1 shadow-[0_16px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl">
@@ -330,16 +436,17 @@ const Resume = () => {
                               exit={{ opacity: 0, y: -10, filter: 'blur(6px)' }}
                               transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
                             >
-                              {tab === 'fixes' && <FixDeck feedback={feedback}/>}
+                              {tab === 'fixes' && <FixDeck feedback={feedback} reviseHref={`/upload?revise=${id}`} history={revision?.history} />}
                               {tab === 'breakdown' && (
                                 <>
                                   <Summary feedback={feedback}/>
+                                  {points && <PointsBreakdown summary={points} requirements={feedback.requirements} hasJob={hasJob}/>}
                                   <Details feedback={feedback}/>
                                 </>
                               )}
                               {tab === 'ats' && (
                                 <>
-                                  <ATS score={feedback.ATS.score} suggestions={feedback.ATS.tips} keywords={feedback.keywords}/>
+                                  <ATS score={feedback.ATS.score} suggestions={feedback.ATS.tips} keywords={feedback.keywords} pointsByKey={points?.byKey}/>
                                   {checks && <QuickChecks checks={checks}/>}
                                 </>
                               )}
@@ -379,6 +486,7 @@ const Resume = () => {
           </div>
           <Footer />
         </div>
+        {resumePath && points && <RecheckDialog resumePath={resumePath} resumeText={resumeText} jobTitle={job.jobTitle} jobDescription={job.jobDescription} score={points.current} />}
       </main>
     </MotionConfig>
   );

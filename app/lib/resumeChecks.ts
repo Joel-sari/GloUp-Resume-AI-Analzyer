@@ -10,6 +10,9 @@ export interface PdfText {
 }
 
 /** Extract the text of every page, one entry per visual line. Null on failure. */
+/** A resume's text is a few thousand characters; this only guards against odd PDFs. */
+export const MAX_RESUME_TEXT = 30000;
+
 export async function extractPdfText(file: File): Promise<PdfText | null> {
   try {
     const lib = await loadPdfJs();
