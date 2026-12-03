@@ -65,7 +65,7 @@ const CompareCard = ({ revision, current, feedback, previousExists }: CompareCar
 
   return (
     <div className={`rounded-[28px] p-[1.5px] ${up ? 'conic-gold shadow-[0_30px_90px_-34px_rgba(251,191,36,0.55)]' : 'bg-border'}`}>
-      <section aria-label={`Compared with version ${previous.version}`} className="relative flex flex-col gap-5 overflow-hidden rounded-[26.5px] bg-surface/95 p-5 backdrop-blur-xl sm:p-6">
+      <section aria-label={`Compared with version ${previous.version}`} className="relative flex flex-col gap-5 overflow-hidden rounded-[26.5px] bg-surface/95 p-5 sm:p-6">
         {up && (
           <div aria-hidden className="pointer-events-none absolute -left-16 -top-20 h-56 w-56 rounded-full bg-[radial-gradient(closest-side,rgba(251,191,36,0.2),transparent)]" />
         )}
@@ -91,21 +91,17 @@ const CompareCard = ({ revision, current, feedback, previousExists }: CompareCar
           <div className="relative mb-6 h-4 flex-1">
             <span className={`absolute inset-x-0 top-1/2 h-px -translate-y-1/2 ${up ? 'bg-gradient-to-r from-ink/15 via-[#fbbf24]/60 to-[#f472b6]/80' : 'bg-ink/20'}`} />
             {up && (
-              <motion.span
-                aria-hidden
-                className="absolute top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-[#fef3c7] shadow-[0_0_10px_3px_rgba(251,191,36,0.8)]"
-                animate={{ left: ['0%', '96%'], opacity: [0, 1, 1, 0] }}
-                transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut', times: [0, 0.15, 0.85, 1] }}
-              />
+              <span aria-hidden className="anim-run absolute inset-0">
+                <span className="absolute left-0 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-[#fef3c7] shadow-[0_0_10px_3px_rgba(251,191,36,0.8)]" />
+              </span>
             )}
           </div>
           <div className="relative flex flex-col items-end">
             {up && (
-              <motion.span
+              <span
                 aria-hidden
-                className="absolute -inset-4 rounded-full bg-[radial-gradient(closest-side,rgba(251,191,36,0.4),rgba(244,114,182,0.15),transparent)] blur-md"
-                animate={{ opacity: [0.5, 1, 0.5] }}
-                transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
+                className="anim-breathe absolute -inset-4 rounded-full bg-[radial-gradient(closest-side,rgba(251,191,36,0.4),rgba(244,114,182,0.15),transparent)] blur-md"
+                style={{ '--lo': 0.5, '--hi': 1, '--dur': '2.6s' } as React.CSSProperties}
               />
             )}
             <AnimatedNumber

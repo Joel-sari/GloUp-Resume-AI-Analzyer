@@ -242,7 +242,7 @@ const Resume = () => {
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className="relative overflow-clip bg-[url('/images/bg-main-gloup.svg')] bg-cover">
+      <main className="relative overflow-clip bg-[url('/images/bg-main-gloup.webp')] bg-cover">
         <AuroraBackground />
 
         <div className="relative flex min-h-screen flex-col">
@@ -317,7 +317,7 @@ const Resume = () => {
                         >
                           {/* score card, with a slowly rotating gradient ring */}
                           <div className="conic-ring rounded-[28px] p-[1.5px] shadow-[0_30px_90px_-30px_rgba(168,85,247,0.7)]">
-                            <div className="flex flex-col items-center gap-4 rounded-[26.5px] bg-surface/95 p-5 backdrop-blur-xl sm:flex-row sm:gap-5">
+                            <div className="flex flex-col items-center gap-4 rounded-[26.5px] bg-surface/95 p-5 sm:flex-row sm:gap-5">
                               <ScoreCircle score={points!.current} projected={points?.wonBack ? points.projected : undefined} />
                               <div className="flex flex-1 flex-col gap-1.5 text-center sm:text-left">
                                 <span className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Overall score</span>
@@ -396,7 +396,7 @@ const Resume = () => {
 
                           {/* tab bar: sticks to the top while you scroll a panel */}
                           <div ref={tabBarRef} className="sticky top-20 z-30 scroll-mt-24">
-                            <div role="tablist" aria-label="Review sections" className="flex gap-1 overflow-x-auto rounded-full border border-border bg-surface/85 p-1 shadow-[0_16px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl">
+                            <div role="tablist" aria-label="Review sections" className="flex gap-1 overflow-x-auto rounded-full border border-border bg-surface p-1 shadow-[0_16px_40px_-20px_rgba(0,0,0,0.9)]">
                               {tabs.map((t) => {
                                 const active = tab === t.key;
                                 return (
@@ -425,15 +425,15 @@ const Resume = () => {
                             </div>
                           </div>
 
-                          {/* the active panel; switching blurs one out and the next in */}
+                          {/* the active panel; switching fades one out and the next in (no blur: filtering a tall panel is slow in Safari) */}
                           <AnimatePresence mode="wait" initial={false}>
                             <motion.div
                               key={tab}
                               role="tabpanel"
                               className="flex flex-col gap-6"
-                              initial={{ opacity: 0, y: 14, filter: 'blur(6px)' }}
-                              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                              exit={{ opacity: 0, y: -10, filter: 'blur(6px)' }}
+                              initial={{ opacity: 0, y: 14 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -10 }}
                               transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
                             >
                               {tab === 'fixes' && <FixDeck feedback={feedback} reviseHref={`/upload?revise=${id}`} history={revision?.history} />}

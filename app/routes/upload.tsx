@@ -375,7 +375,7 @@ const Upload = () => {
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className="relative overflow-clip bg-[url('/images/bg-main-gloup.svg')] bg-cover">
+      <main className="relative overflow-clip bg-[url('/images/bg-main-gloup.webp')] bg-cover">
         <AuroraBackground />
 
         <div className="relative flex min-h-screen flex-col">
@@ -470,7 +470,7 @@ const Upload = () => {
                     <form
                       id="upload-form"
                       onSubmit={handleSubmit}
-                      className="!gap-5 rounded-[27px] bg-surface/90 p-6 backdrop-blur-xl sm:p-8"
+                      className="!gap-5 rounded-[27px] bg-surface/90 p-6 sm:p-8"
                     >
                       {revising && !editJob ? (
                         // revising: the job carries over, folded away so the PDF is the focus

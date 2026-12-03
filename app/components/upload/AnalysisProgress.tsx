@@ -25,7 +25,7 @@ const AnalysisProgress = ({ steps, currentStep, progress, statusText, error, onR
   const isDone = clamped >= 100 && !error;
 
   return (
-    <div className="flex w-full flex-col gap-6 rounded-[27px] bg-surface/90 p-6 backdrop-blur-xl sm:p-8">
+    <div className="flex w-full flex-col gap-6 rounded-[27px] bg-surface/90 p-6 sm:p-8">
       {/* header: status + percentage */}
       <div className="flex items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">

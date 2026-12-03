@@ -69,7 +69,9 @@ const PointsBreakdown = ({ summary, requirements, hasJob }: PointsBreakdownProps
                     {c.wonBack > 0 && <span className="text-gold">{c.wonBack}/</span>}
                     {c.points} pts
                   </span>
-                  <span className="text-muted transition-transform group-hover:translate-x-0.5" aria-hidden>›</span>
+                  {/* nudges without a transition: animating it made Safari create and drop a GPU
+                      layer each time a row slid under the cursor while scrolling (dropped frames) */}
+                  <span className="text-muted group-hover:translate-x-0.5" aria-hidden>›</span>
                 </span>
               </a>
             </li>

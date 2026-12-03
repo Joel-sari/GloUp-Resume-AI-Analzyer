@@ -34,13 +34,19 @@ const GlowHeadline = () => (
     </motion.span>{' '}
     <span className="relative isolate inline-block whitespace-nowrap">
       {/* soft gradient halo behind the words = the glow */}
+      {/* fades in once (motion), then breathes forever in CSS (GPU, no per-frame JS) */}
       <motion.span
         aria-hidden
-        className="pointer-events-none absolute -inset-x-6 -inset-y-3 -z-10 rounded-full bg-gradient-to-r from-violet/60 via-pink/55 to-orange/50 blur-2xl"
-        initial={{ opacity: 0, scale: 0.8 }}
-        animate={{ opacity: [0.45, 0.95, 0.45], scale: [0.95, 1.06, 0.95] }}
-        transition={{ duration: 4.5, delay: 1.1, repeat: Infinity, ease: 'easeInOut' }}
-      />
+        className="pointer-events-none absolute -inset-x-6 -inset-y-3 -z-10"
+        initial={{ opacity: 0, scale: 0.85 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 1.1, ease: EASE }}
+      >
+        <span
+          className="anim-swell absolute inset-0 rounded-full bg-gradient-to-r from-violet/60 via-pink/55 to-orange/50 blur-2xl"
+          style={{ '--lo': 0.45, '--hi': 0.95, '--dur': '4.5s', '--delay': '1.1s' } as React.CSSProperties}
+        />
+      </motion.span>
 
       <motion.span
         className="glow-shimmer glow-from-start relative inline-block"

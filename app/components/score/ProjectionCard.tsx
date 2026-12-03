@@ -54,7 +54,7 @@ const ProjectionCard = ({ summary, hasJob, onOpenClick, onGapsClick, onStartFixi
 
   return (
     <div className={`rounded-[28px] p-[1.5px] ${rising ? 'conic-gold shadow-[0_30px_90px_-34px_rgba(251,191,36,0.55)]' : 'bg-border'}`}>
-      <section aria-label="Projected score" className="relative flex flex-col gap-5 overflow-hidden rounded-[26.5px] bg-surface/95 p-5 backdrop-blur-xl sm:p-6">
+      <section aria-label="Projected score" className="relative flex flex-col gap-5 overflow-hidden rounded-[26.5px] bg-surface/95 p-5 sm:p-6">
         {/* warm haze in the corner */}
         <div aria-hidden className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-[radial-gradient(closest-side,rgba(251,191,36,0.22),rgba(244,114,182,0.08),transparent)]" />
 
@@ -93,22 +93,19 @@ const ProjectionCard = ({ summary, hasJob, onOpenClick, onGapsClick, onStartFixi
               <svg viewBox="0 0 10 10" className="absolute -right-0.5 top-1/2 h-3 w-3 -translate-y-1/2 text-[#f472b6]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 1.5L7 5 3 8.5" />
               </svg>
-              <motion.span
-                aria-hidden
-                className="absolute top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-[#fef3c7] shadow-[0_0_10px_3px_rgba(251,191,36,0.8)]"
-                animate={{ left: ['0%', '96%'], opacity: [0, 1, 1, 0] }}
-                transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut', times: [0, 0.15, 0.85, 1] }}
-              />
+              {/* the wrapper is the track's width, so sliding it 0 → 96% runs the light along the track */}
+              <span aria-hidden className="anim-run absolute inset-0">
+                <span className="absolute left-0 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-[#fef3c7] shadow-[0_0_10px_3px_rgba(251,191,36,0.8)]" />
+              </span>
             </div>
 
             {/* where you're headed */}
             <div className="relative flex flex-col items-end">
               {rising && (
-                <motion.span
+                <span
                   aria-hidden
-                  className="absolute -inset-4 rounded-full bg-[radial-gradient(closest-side,rgba(251,191,36,0.4),rgba(244,114,182,0.15),transparent)] blur-md"
-                  animate={{ opacity: [0.5, 1, 0.5] }}
-                  transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
+                  className="anim-breathe absolute -inset-4 rounded-full bg-[radial-gradient(closest-side,rgba(251,191,36,0.4),rgba(244,114,182,0.15),transparent)] blur-md"
+                  style={{ '--lo': 0.5, '--hi': 1, '--dur': '2.6s' } as React.CSSProperties}
                 />
               )}
               <span ref={numberRef} className="relative inline-block">
@@ -124,16 +121,14 @@ const ProjectionCard = ({ summary, hasJob, onOpenClick, onGapsClick, onStartFixi
 
               {rising &&
                 DRIFT.map((s, i) => (
-                  <motion.span
+                  <span
                     key={i}
                     aria-hidden
-                    className="pointer-events-none absolute top-0 text-[#fde68a]"
-                    style={{ left: s.left }}
-                    animate={{ y: [6, -26], opacity: [0, 1, 0], rotate: [0, 90] }}
-                    transition={{ duration: 2.4, delay: s.delay, repeat: Infinity, ease: 'easeOut' }}
+                    className="anim-drift-up pointer-events-none absolute top-0 text-[#fde68a]"
+                    style={{ left: s.left, '--delay': `${s.delay}s` } as React.CSSProperties}
                   >
                     <Sparkle className={s.size} />
-                  </motion.span>
+                  </span>
                 ))}
 
               {/* burst on every climb */}

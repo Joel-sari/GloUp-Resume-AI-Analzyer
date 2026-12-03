@@ -78,7 +78,7 @@ const ResumeCard = ({ resume, progress, versions = [], onDelete }: ResumeCardPro
     <motion.article
       whileHover={{ y: -6 }}
       transition={{ type: "spring", stiffness: 300, damping: 22 }}
-      className="spotlight-card group flex h-full flex-col overflow-hidden rounded-[26px] border border-border bg-surface/80 shadow-[0_20px_50px_-30px_rgba(0,0,0,0.8)] backdrop-blur-xl transition-shadow duration-500 hover:shadow-[0_30px_80px_-30px_rgba(168,85,247,0.55)]"
+      className="spotlight-card group flex h-full flex-col overflow-hidden rounded-[26px] border border-border bg-surface/90 shadow-[0_20px_50px_-30px_rgba(0,0,0,0.8)] transition-shadow duration-500 hover:shadow-[0_30px_80px_-30px_rgba(168,85,247,0.55)]"
     >
       <Link
         to={`/resume/${id}`}

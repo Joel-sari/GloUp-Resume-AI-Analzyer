@@ -115,7 +115,7 @@ form {
 
   /* glass card used by the review sections on /resume/:id */
   .review-card {
-    @apply flex flex-col gap-6 rounded-[28px] border border-border bg-surface/80 p-6 backdrop-blur-xl sm:p-8 scroll-mt-36;
+    @apply flex flex-col gap-6 rounded-[28px] border border-border bg-surface/90 p-6 sm:p-8 scroll-mt-36;
   }
 
   .form-div {
@@ -179,76 +179,106 @@ form {
 /* ---------- review page effects ---------- */
 
 /* Cursor spotlight on cards (.review-card or .spotlight-card).
-   useCardSpotlight() sets --x / --y (px, relative to each card); ::before lights up the border, ::after adds a faint inner
-   glow. isolate keeps the glow behind the card's content. */
+   useCardSpotlight() moves two shared layers into the card under the cursor:
+   .spotlight-ring lights up the 1px border, .spotlight-glow adds a faint glow
+   inside. Each holds a gradient disc slid with transform, so nothing is
+   repainted as the mouse moves. isolate keeps the glow behind the content. */
 .review-card,
 .spotlight-card {
   position: relative;
   isolation: isolate;
 }
-.review-card::before,
-.review-card::after,
-.spotlight-card::before,
-.spotlight-card::after {
-  content: "";
+.spotlight-ring,
+.spotlight-glow {
   position: absolute;
   border-radius: inherit;
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.4s ease;
+  overflow: hidden;
 }
-.review-card::before,
-.spotlight-card::before {
+.spotlight-ring {
   inset: -1px;
   padding: 1px;
-  background: radial-gradient(
-    420px circle at var(--x, 50%) var(--y, 50%),
-    color-mix(in oklab, var(--color-pink) 70%, transparent),
-    color-mix(in oklab, var(--color-violet) 40%, transparent) 30%,
-    transparent 60%
-  );
-  /* show the gradient only in the 1px border ring */
+  /* show only the 1px border ring */
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-.review-card::after,
-.spotlight-card::after {
+.spotlight-glow {
   inset: 0;
   z-index: -1;
+}
+/* the fade is on the discs (their own GPU layers), never on the masked,
+   clipped wrappers: fading those made WebKit repaint them on every frame
+   while scrolling across cards */
+.spotlight-ring > span,
+.spotlight-glow > span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 9999px;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  will-change: transform, opacity;
+}
+.spotlight-ring > span {
+  width: 840px;
+  height: 840px;
   background: radial-gradient(
-    600px circle at var(--x, 50%) var(--y, 50%),
-    color-mix(in oklab, var(--color-accent) 9%, transparent),
-    transparent 45%
+    closest-side,
+    color-mix(in oklab, var(--color-pink) 70%, transparent),
+    color-mix(in oklab, var(--color-violet) 40%, transparent) 30%,
+    transparent 60%
   );
 }
-.review-card[data-lit="true"]::before,
-.review-card[data-lit="true"]::after,
-.spotlight-card[data-lit="true"]::before,
-.spotlight-card[data-lit="true"]::after {
+.spotlight-glow > span {
+  width: 1200px;
+  height: 1200px;
+  background: radial-gradient(closest-side, color-mix(in oklab, var(--color-accent) 9%, transparent), transparent 45%);
+}
+[data-lit="true"] > .spotlight-ring > span,
+[data-lit="true"] > .spotlight-glow > span {
   opacity: 1;
 }
 
-/* Rotating gradient ring (score card). Needs @property so the angle can animate. */
-@property --angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
+/* Rotating gradient ring (score card, gold cards). The wrapper is the ring
+   (its padding is the ring's width); behind the card sits a small conic
+   gradient, scaled up and spun with transform. Spinning a drawn layer costs
+   the GPU almost nothing, where animating the gradient's angle repainted the
+   whole card every frame (very slow in Safari). A gradient stays smooth when
+   scaled, so the small layer looks the same. */
+.conic-ring,
+.conic-gold {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
 }
-.conic-ring {
+.conic-ring::before,
+.conic-gold::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 50%;
+  width: 160px;
+  height: 160px;
+  margin: -80px 0 0 -80px;
+  /* 16x covers a card up to ~1800px corner to corner */
+  transform: rotate(0deg) scale(16);
+  will-change: transform;
+  animation: spin-ring 7s linear infinite;
+}
+.conic-ring::before {
   background: conic-gradient(
-    from var(--angle),
     var(--color-violet),
     var(--color-pink),
     var(--color-orange),
     color-mix(in oklab, var(--color-violet) 20%, transparent) 70%,
     var(--color-violet)
   );
-  animation: spin-angle 7s linear infinite;
 }
-@keyframes spin-angle {
+@keyframes spin-ring {
   to {
-    --angle: 360deg;
+    transform: rotate(360deg) scale(16);
   }
 }
 
@@ -259,23 +289,22 @@ form {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .conic-ring {
+  .conic-ring::before {
     animation: none;
   }
 }
 
 /* Projected score: gold is "where you're headed". A faster gold ring, gold
    gradient text, and a light sheen sweeping across won-back points. */
-.conic-gold {
+.conic-gold::before {
   background: conic-gradient(
-    from var(--angle),
     #fde68a,
     #f472b6,
     var(--color-accent),
     color-mix(in oklab, #fde68a 15%, transparent) 70%,
     #fde68a
   );
-  animation: spin-angle 3.5s linear infinite;
+  animation-duration: 3.5s;
 }
 .text-gold {
   background-image: linear-gradient(100deg, #fef3c7, #fbbf24 45%, #f472b6);
@@ -320,7 +349,7 @@ form {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .conic-gold,
+  .conic-gold::before,
   .sheen::after {
     animation: none;
   }
@@ -373,6 +402,119 @@ form {
 @media (prefers-reduced-motion: reduce) {
   .glow-shimmer {
     animation: none;
+  }
+}
+
+/* ---------- forever-running effects ----------
+   Loops that never stop live here as CSS animations of transform/opacity
+   only, with will-change, so the browser runs them on the GPU. Driving them
+   from JavaScript (or animating left / r / blur) made Safari redo layout or
+   paint on every frame. Each element sets its own numbers inline. */
+.anim-breathe {
+  will-change: opacity;
+  animation: anim-breathe var(--dur, 3s) ease-in-out var(--delay, 0s) infinite both;
+}
+@keyframes anim-breathe {
+  0%,
+  100% {
+    opacity: var(--lo, 0.5);
+  }
+  50% {
+    opacity: var(--hi, 1);
+  }
+}
+/* breathing + gently growing (a halo) */
+.anim-swell {
+  will-change: transform, opacity;
+  animation: anim-swell var(--dur, 4.5s) ease-in-out var(--delay, 0s) infinite both;
+}
+@keyframes anim-swell {
+  0%,
+  100% {
+    opacity: var(--lo, 0.45);
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: var(--hi, 0.95);
+    transform: scale(1.06);
+  }
+}
+/* bobbing up and down */
+.anim-float {
+  will-change: transform;
+  animation: anim-float var(--dur, 4s) ease-in-out var(--delay, 0s) infinite both;
+}
+@keyframes anim-float {
+  50% {
+    transform: translateY(-6px);
+  }
+}
+/* a light running along a track: put it in a full-width wrapper, which slides 0 → 96% */
+.anim-run {
+  will-change: transform, opacity;
+  animation: anim-run 1.8s ease-in-out infinite;
+}
+@keyframes anim-run {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(96%);
+    opacity: 0;
+  }
+}
+/* a sparkle drifting up, spinning and fading */
+.anim-drift-up {
+  will-change: transform, opacity;
+  animation: anim-drift-up 2.4s ease-out var(--delay, 0s) infinite both;
+}
+@keyframes anim-drift-up {
+  0% {
+    transform: translateY(6px) rotate(0deg);
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-26px) rotate(90deg);
+    opacity: 0;
+  }
+}
+/* an SVG dot twinkling (grows ~1.8x and brightens) */
+.anim-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: anim-twinkle 1.6s ease-in-out infinite;
+}
+@keyframes anim-twinkle {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.78);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .anim-breathe,
+  .anim-swell,
+  .anim-float,
+  .anim-run,
+  .anim-drift-up,
+  .anim-twinkle {
+    animation: none;
+  }
+  .anim-run,
+  .anim-drift-up {
+    opacity: 0;
   }
 }
 
@@ -443,11 +585,52 @@ form {
   }
 }
 
+/* the three aurora glows drift and come back; the two light beams breathe */
+.aurora-blob {
+  will-change: transform;
+  animation: aurora-drift var(--dur, 20s) ease-in-out infinite;
+}
+@keyframes aurora-drift {
+  50% {
+    transform: translate(var(--dx, 0), var(--dy, 0));
+  }
+}
+.aurora-beam {
+  opacity: var(--lo, 0.05);
+  will-change: opacity;
+  animation: aurora-breathe var(--dur, 10s) ease-in-out var(--delay, 0s) infinite;
+}
+@keyframes aurora-breathe {
+  50% {
+    opacity: var(--hi, 0.12);
+  }
+}
+
+.bg-star {
+  position: absolute;
+  border-radius: 9999px;
+  background: var(--color-ink);
+  opacity: 0.15;
+  will-change: transform, opacity;
+  animation: bg-star 3.2s ease-in-out var(--delay, 0s) infinite;
+}
+@keyframes bg-star {
+  50% {
+    opacity: 0.9;
+    transform: scale(1.6);
+  }
+}
+
 /* reduced motion: keep a few faint, still hints of light instead of motion */
 @media (prefers-reduced-motion: reduce) {
   .bg-sparkle,
   .bg-mote {
     animation: none;
     opacity: calc(var(--peak, 0.6) * 0.35);
+  }
+  .bg-star,
+  .aurora-blob,
+  .aurora-beam {
+    animation: none;
   }
 }

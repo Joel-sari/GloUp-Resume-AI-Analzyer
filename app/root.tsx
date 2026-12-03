@@ -33,6 +33,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
     init()
 
   }, [init])
+
+  // Browsers only download the italic Mona Sans file (~40 KB) the first time
+  // italic text appears. On the review page that's the first click on
+  // Breakdown (quoted lines), and in Safari the download + re-layout made
+  // that click stutter. Fetch it quietly once the page has settled instead.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      document.fonts?.load('italic 400 1em "Mona Sans"').catch(() => {});
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <html lang="en">
       <head>

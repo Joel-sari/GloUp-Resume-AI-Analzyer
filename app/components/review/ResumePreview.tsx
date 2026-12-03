@@ -61,11 +61,10 @@ export const ResumePreview = ({ imageUrl, resumeUrl, score }: { imageUrl: string
       transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
     >
       {/* soft halo behind the card */}
-      <motion.div
+      <div
         aria-hidden
-        className="absolute -inset-6 rounded-[40px] bg-gradient-to-br from-violet via-pink to-orange blur-3xl"
-        animate={{ opacity: [0.25, 0.45, 0.25] }}
-        transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
+        className="anim-breathe absolute -inset-6 rounded-[40px] bg-gradient-to-br from-violet via-pink to-orange blur-3xl"
+        style={{ '--lo': 0.25, '--hi': 0.45, '--dur': '6s' } as React.CSSProperties}
       />
 
       <Sparkle className="-left-3 top-10 h-6 w-6" delay={1.4} />
@@ -82,7 +81,7 @@ export const ResumePreview = ({ imageUrl, resumeUrl, score }: { imageUrl: string
           href={resumeUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="group relative block overflow-hidden rounded-[27px] bg-surface/90 p-3 backdrop-blur-xl"
+          className="group relative block overflow-hidden rounded-[27px] bg-surface/90 p-3"
         >
           <img
             src={imageUrl}
@@ -110,7 +109,7 @@ export const ResumePreview = ({ imageUrl, resumeUrl, score }: { imageUrl: string
 
           {/* hover hint */}
           <span className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-base/90 to-transparent pb-5 pt-16 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
-            <span className="rounded-full border border-border bg-surface/90 px-4 py-2 text-sm font-semibold text-ink backdrop-blur">
+            <span className="rounded-full border border-border bg-surface/90 px-4 py-2 text-sm font-semibold text-ink">
               Open full PDF ↗
             </span>
           </span>
@@ -119,14 +118,16 @@ export const ResumePreview = ({ imageUrl, resumeUrl, score }: { imageUrl: string
 
       {/* floating score badge */}
       {verdict && score !== undefined && (
+        // pops in once (motion); the outer div bobs forever in CSS
+        <div className="anim-float absolute right-2 -top-4 z-20 sm:-right-6" style={{ '--delay': '1.8s' } as React.CSSProperties}>
         <motion.div
-          className="absolute right-2 -top-4 z-20 flex items-center gap-2 rounded-full border border-border bg-surface/95 py-1.5 pl-1.5 pr-4 shadow-[0_12px_40px_-12px_rgba(236,72,153,0.7)] backdrop-blur sm:-right-6"
+          className="flex items-center gap-2 rounded-full border border-border bg-surface/95 py-1.5 pl-1.5 pr-4 shadow-[0_12px_40px_-12px_rgba(236,72,153,0.7)]"
           initial={{ opacity: 0, scale: 0.6, y: 10 }}
-          animate={{ opacity: 1, scale: 1, y: [0, -6, 0] }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
           transition={{
             opacity: { duration: 0.4, delay: 1.2 },
             scale: { duration: 0.5, delay: 1.2, type: 'spring', bounce: 0.5 },
-            y: { duration: 4, delay: 1.8, repeat: Infinity, ease: 'easeInOut' },
+            y: { duration: 0.5, delay: 1.2 },
           }}
         >
           <span className="flex h-9 w-9 items-center justify-center rounded-full primary-gradient text-sm font-bold text-white">
@@ -134,6 +135,7 @@ export const ResumePreview = ({ imageUrl, resumeUrl, score }: { imageUrl: string
           </span>
           <span className={`text-sm font-semibold ${verdict.text}`}>{verdict.label}</span>
         </motion.div>
+        </div>
       )}
     </motion.div>
   );
@@ -142,7 +144,7 @@ export const ResumePreview = ({ imageUrl, resumeUrl, score }: { imageUrl: string
 /** Placeholder card while the resume loads, with a scan line moving down it. */
 export const PreviewSkeleton = () => (
   <div className="relative mx-auto w-full max-w-md rounded-[28px] bg-gradient-to-br from-violet/50 via-pink/30 to-orange/30 p-px">
-    <div className="relative aspect-[8.5/11] overflow-hidden rounded-[27px] bg-surface/90 p-8 backdrop-blur-xl">
+    <div className="relative aspect-[8.5/11] overflow-hidden rounded-[27px] bg-surface/90 p-8">
       <div className="flex flex-col gap-3">
         <div className="h-5 w-1/2 animate-pulse rounded-full bg-surface-2" />
         <div className="h-3 w-1/3 animate-pulse rounded-full bg-surface-2" />

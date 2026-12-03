@@ -95,7 +95,7 @@ export default function Auth() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className="relative flex items-center justify-center overflow-hidden bg-[url('/images/bg-main-gloup.svg')] bg-cover bg-center px-4 pb-16">
+      <main className="relative flex items-center justify-center overflow-hidden bg-[url('/images/bg-main-gloup.webp')] bg-cover bg-center px-4 pb-16">
         <AuroraBackground />
 
         <div className="relative mx-auto grid w-full max-w-6xl items-center gap-14 lg:grid-cols-[1.05fr_1fr] lg:gap-10">
@@ -130,7 +130,7 @@ export default function Auth() {
               {...fadeUp(0.9)}
               className="w-full max-w-md rounded-[28px] bg-gradient-to-br from-violet/60 via-pink/40 to-orange/40 p-px shadow-[0_30px_90px_-30px_rgba(168,85,247,0.6)]"
             >
-              <div className="rounded-[27px] bg-surface/90 p-6 backdrop-blur-xl sm:p-7">
+              <div className="rounded-[27px] bg-surface/90 p-6 sm:p-7">
                 <ul className="mb-6 flex flex-col gap-4 text-left">
                   {PERKS.map((perk, i) => (
                     <motion.li

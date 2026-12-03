@@ -9,6 +9,30 @@ type PdfJsLib = typeof import("pdfjs-dist");
 let pdfjsLib: PdfJsLib | null = null;
 let loadPromise: Promise<PdfJsLib> | null = null;
 
+/**
+ * pdf.js 5 reads text with `for await (... of readableStream)`. Safari's
+ * ReadableStream can't be looped over that way yet, so text extraction threw
+ * "undefined is not a function" there (no quick checks, no saved resume text).
+ * Add the missing piece, only where it's missing.
+ */
+function allowStreamIteration() {
+  if (typeof ReadableStream === "undefined") return;
+  const proto = ReadableStream.prototype as ReadableStream & { [Symbol.asyncIterator]?: unknown };
+  if (typeof proto[Symbol.asyncIterator] === "function") return;
+  proto[Symbol.asyncIterator] = async function* (this: ReadableStream) {
+    const reader = this.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        yield value;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  };
+}
+
 // pdf.js touches browser globals, so it is loaded lazily on the client only
 // (this app is server-rendered by React Router). The promise is cached so the
 // library and its worker are only set up once.
@@ -16,6 +40,7 @@ export async function loadPdfJs(): Promise<PdfJsLib> {
   if (pdfjsLib) return pdfjsLib;
   if (loadPromise) return loadPromise;
 
+  allowStreamIteration();
   loadPromise = import("pdfjs-dist").then((lib) => {
     // Worker lives in /public and must match the installed pdfjs-dist version.
     lib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";

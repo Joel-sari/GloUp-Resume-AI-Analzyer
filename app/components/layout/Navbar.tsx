@@ -172,8 +172,9 @@ const Navbar = () => {
       />
       <nav
         className={`relative mx-auto flex w-full max-w-[1200px] items-center justify-between gap-3 rounded-full border py-2 pl-2.5 pr-2 transition-all duration-300 ${
+          // no backdrop-blur: on a sticky bar Safari re-blurs whatever scrolls under it on every frame
           scrolled
-            ? "border-border bg-surface/80 shadow-[0_20px_60px_-30px_rgba(168,85,247,0.6)] backdrop-blur-xl"
+            ? "border-border bg-surface shadow-[0_20px_60px_-30px_rgba(168,85,247,0.6)]"
             : "border-transparent bg-transparent"
         }`}
       >

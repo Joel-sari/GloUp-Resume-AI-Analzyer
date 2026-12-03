@@ -121,7 +121,7 @@ export default function Home() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className="relative overflow-clip bg-[url('/images/bg-main-gloup.svg')] bg-cover">
+      <main className="relative overflow-clip bg-[url('/images/bg-main-gloup.webp')] bg-cover">
         <AuroraBackground />
 
         <div className="relative flex min-h-screen flex-col">
@@ -258,7 +258,7 @@ export default function Home() {
                 {...fadeUp(0.4)}
                 className="w-full max-w-xl rounded-[28px] bg-gradient-to-br from-violet/60 via-pink/40 to-orange/40 p-px shadow-[0_30px_90px_-30px_rgba(168,85,247,0.6)]"
               >
-                <div className="flex flex-col items-center gap-5 rounded-[27px] bg-surface/90 px-8 py-12 text-center backdrop-blur-xl">
+                <div className="flex flex-col items-center gap-5 rounded-[27px] bg-surface/90 px-8 py-12 text-center">
                   <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-accent/30 bg-accent/10 text-accent">
                     <svg
                       viewBox="0 0 24 24"

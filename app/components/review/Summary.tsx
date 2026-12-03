@@ -35,7 +35,7 @@ const Category = ( { title, score, fixes, anchor, index }: { title: string, scor
             <AnimatedNumber value={score} />
           </span>
           <span className="max-sm:hidden"><ScoreBadge score={score}/></span>
-          <span className="text-muted transition-transform group-hover:translate-x-0.5" aria-hidden>›</span>
+          <span className="text-muted group-hover:translate-x-0.5" aria-hidden>›</span>
         </span>
       </a>
     </li>

@@ -66,13 +66,11 @@ const ScoreCircle = ({ score = 75, size = 100, projected }: ScoreCircleProps) =>
             fill="transparent"
             strokeDasharray={circumference}
             strokeLinecap="round"
-            initial={{ strokeDashoffset, opacity: 0.9 }}
-            animate={{ strokeDashoffset: offsetFor(projected), opacity: [0.65, 1, 0.65] }}
-            transition={{
-              strokeDashoffset: { type: "spring", stiffness: 90, damping: 18 },
-              opacity: { duration: 2.2, repeat: Infinity, ease: "easeInOut" },
-            }}
-            style={{ filter: "drop-shadow(0 0 5px rgba(251,191,36,0.75))" }}
+            className="anim-breathe"
+            initial={{ strokeDashoffset }}
+            animate={{ strokeDashoffset: offsetFor(projected) }}
+            transition={{ strokeDashoffset: { type: "spring", stiffness: 90, damping: 18 } }}
+            style={{ filter: "drop-shadow(0 0 5px rgba(251,191,36,0.75))", "--lo": 0.65, "--hi": 1, "--dur": "2.2s" } as React.CSSProperties}
           />
         )}
 
@@ -97,13 +95,13 @@ const ScoreCircle = ({ score = 75, size = 100, projected }: ScoreCircleProps) =>
         {rising && (
           <motion.circle
             fill="#fffbeb"
+            r={1.8}
+            className="anim-twinkle"
             initial={false}
-            animate={{ cx: tip.cx, cy: tip.cy, r: [1.8, 3.2, 1.8], opacity: [0.7, 1, 0.7] }}
+            animate={{ cx: tip.cx, cy: tip.cy }}
             transition={{
               cx: { type: "spring", stiffness: 90, damping: 18 },
               cy: { type: "spring", stiffness: 90, damping: 18 },
-              r: { duration: 1.6, repeat: Infinity, ease: "easeInOut" },
-              opacity: { duration: 1.6, repeat: Infinity, ease: "easeInOut" },
             }}
             style={{ filter: "drop-shadow(0 0 4px #fde68a) drop-shadow(0 0 8px rgba(251,191,36,0.8))" }}
           />

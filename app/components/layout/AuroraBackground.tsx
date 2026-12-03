@@ -1,20 +1,26 @@
 import { useEffect } from "react";
-import {
-  motion,
-  useMotionTemplate,
-  useMotionValue,
-  useReducedMotion,
-  useSpring,
-} from "motion/react";
+import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
 
 /**
  * Slow-drifting aurora blobs, a faint dot grid, film grain, twinkling stars,
  * drifting sparkles, drifting light specks, two breathing light beams and
  * a soft glow that trails the cursor. Shared by every page; sits on top of
- * the (now glow-only) bg-main-gloup.svg.
+ * the page background bg-main-gloup.webp (pre-rendered from bg-main-gloup.svg:
+ * as an SVG its 170px blurs were re-run tile by tile while scrolling in Safari).
  * Render it as the first child of a `relative overflow-hidden` container
  * and put the page content in a `relative` sibling after it.
+ *
+ * Performance (Safari especially): nothing here uses filter: blur or a blend
+ * mode, and everything that moves only animates transform or opacity, on its
+ * own layer (will-change), so the GPU moves already-drawn layers instead of
+ * the page being repainted. Without will-change, motion's JS-driven x/y made
+ * the browser redraw the whole page-sized background on every frame. The
+ * soft glows are radial gradients sized to look like the old blurred circles.
  */
+
+/** A soft round glow: a radial gradient that fades out like a heavily blurred circle. */
+const glowOf = (rgb: string, alpha: number) =>
+  `radial-gradient(closest-side, rgba(${rgb},${alpha}) 0%, rgba(${rgb},${alpha * 0.85}) 25%, rgba(${rgb},${alpha * 0.45}) 50%, rgba(${rgb},${alpha * 0.12}) 75%, transparent 100%)`;
 
 /* Fixed positions so server and client render the same stars. */
 const STARS = [
@@ -96,6 +102,11 @@ const MOTES: Mote[] = (() => {
   });
 })();
 
+// A soft light beam: bright at the top, fading out down and to the sides
+// (what a blurred gradient bar used to draw, without the blur).
+// The ellipse fits inside its box, so it fades out on every side (no hard edge).
+const BEAM = "radial-gradient(ellipse 45% 48% at 50% 48%, rgba(255,255,255,0.5), rgba(255,255,255,0.18) 45%, transparent 100%)";
+
 // Static SVG noise, tiled. Adds texture so the gradients don't look flat/banded.
 const GRAIN =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";
@@ -108,7 +119,9 @@ export default function AuroraBackground() {
   const my = useMotionValue(-1000);
   const sx = useSpring(mx, { stiffness: 60, damping: 20 });
   const sy = useSpring(my, { stiffness: 60, damping: 20 });
-  const glow = useMotionTemplate`radial-gradient(520px circle at ${sx}px ${sy}px, rgba(168,85,247,0.13), transparent 60%)`;
+  // the glow is a fixed-size circle moved with transform (no repaint per move)
+  const gx = useTransform(sx, (v) => v - 520);
+  const gy = useTransform(sy, (v) => v - 520);
 
   useEffect(() => {
     if (reduced) return;
@@ -123,34 +136,29 @@ export default function AuroraBackground() {
 
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-      <motion.div
-        className="absolute -left-40 -top-40 h-[560px] w-[560px] rounded-full bg-violet/30 blur-[140px]"
-        animate={reduced ? undefined : { x: [0, 80, 0], y: [0, 50, 0] }}
-        transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
+      {/* the three aurora glows (same centers and reach as the old blurred circles) */}
+      {/* drift is a CSS animation (app.css), so it runs off the main thread */}
+      <div
+        className="aurora-blob absolute -left-[440px] -top-[440px] h-[1120px] w-[1120px]"
+        style={{ backgroundImage: glowOf("124,58,237", 0.3), "--dx": "80px", "--dy": "50px", "--dur": "18s" } as React.CSSProperties}
       />
-      <motion.div
-        className="absolute -right-32 top-1/4 h-[520px] w-[520px] rounded-full bg-pink/25 blur-[140px]"
-        animate={reduced ? undefined : { x: [0, -70, 0], y: [0, 60, 0] }}
-        transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }}
+      <div
+        className="aurora-blob absolute -right-[408px] top-[calc(25%-280px)] h-[1080px] w-[1080px]"
+        style={{ backgroundImage: glowOf("236,72,153", 0.25), "--dx": "-70px", "--dy": "60px", "--dur": "22s" } as React.CSSProperties}
       />
-      <motion.div
-        className="absolute -bottom-48 left-1/3 h-[520px] w-[520px] rounded-full bg-orange/20 blur-[150px]"
-        animate={reduced ? undefined : { x: [0, 60, 0], y: [0, -50, 0] }}
-        transition={{ duration: 20, repeat: Infinity, ease: "easeInOut" }}
+      <div
+        className="aurora-blob absolute -bottom-[492px] left-[calc(33.333%-300px)] h-[1120px] w-[1120px]"
+        style={{ backgroundImage: glowOf("249,115,22", 0.2), "--dx": "60px", "--dy": "-50px", "--dur": "20s" } as React.CSSProperties}
       />
 
       {/* two soft diagonal light beams, slowly breathing */}
-      <motion.div
-        className="absolute left-[78%] top-[14%] h-[28%] w-[12%] origin-top rotate-[30deg] rounded-full bg-gradient-to-b from-white/60 via-white/20 to-transparent blur-3xl"
-        initial={{ opacity: 0.08 }}
-        animate={reduced ? undefined : { opacity: [0.05, 0.14, 0.05] }}
-        transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }}
+      <div
+        className="aurora-beam absolute left-[74%] top-[12%] h-[34%] w-[20%] origin-top rotate-[30deg]"
+        style={{ backgroundImage: BEAM, "--lo": 0.05, "--hi": 0.14, "--dur": "9s", "--delay": "0s" } as React.CSSProperties}
       />
-      <motion.div
-        className="absolute left-[15%] -top-[1%] h-[31%] w-[12%] origin-top rotate-[30deg] rounded-full bg-gradient-to-b from-white/60 via-white/20 to-transparent blur-3xl"
-        initial={{ opacity: 0.08 }}
-        animate={reduced ? undefined : { opacity: [0.04, 0.12, 0.04] }}
-        transition={{ duration: 12, delay: 2, repeat: Infinity, ease: "easeInOut" }}
+      <div
+        className="aurora-beam absolute left-[11%] -top-[3%] h-[37%] w-[20%] origin-top rotate-[30deg]"
+        style={{ backgroundImage: BEAM, "--lo": 0.04, "--hi": 0.12, "--dur": "12s", "--delay": "2s" } as React.CSSProperties}
       />
 
       {/* drifting sparkles + specks of light (animated in app.css) */}
@@ -208,28 +216,30 @@ export default function AuroraBackground() {
       />
 
       {/* glow that trails the cursor */}
-      {!reduced && <motion.div className="absolute inset-0" style={{ backgroundImage: glow }} />}
+      {!reduced && (
+        <motion.div
+          className="absolute left-0 top-0 h-[1040px] w-[1040px] will-change-transform"
+          style={{ x: gx, y: gy, backgroundImage: "radial-gradient(closest-side, rgba(168,85,247,0.13), transparent 60%)" }}
+        />
+      )}
 
-      {/* film grain */}
-      <div className="absolute inset-0 opacity-[0.05] mix-blend-overlay" style={{ backgroundImage: GRAIN }} />
+      {/* film grain (plain opacity: a blend mode here makes Safari re-blend the whole page every frame) */}
+      <div className="absolute inset-0 opacity-[0.03]" style={{ backgroundImage: GRAIN }} />
 
+      {/* twinkling stars (animated in app.css) */}
       {STARS.map((star, i) => (
-        <motion.span
+        <span
           key={i}
-          className="absolute rounded-full bg-ink"
-          style={{
-            left: `${star.x}%`,
-            top: `${star.y}%`,
-            width: star.s,
-            height: star.s,
-          }}
-          animate={{ opacity: [0.15, 0.9, 0.15], scale: [1, 1.6, 1] }}
-          transition={{
-            duration: 3.2,
-            delay: star.d,
-            repeat: Infinity,
-            ease: "easeInOut",
-          }}
+          className="bg-star"
+          style={
+            {
+              left: `${star.x}%`,
+              top: `${star.y}%`,
+              width: star.s,
+              height: star.s,
+              "--delay": `${star.d}s`,
+            } as React.CSSProperties
+          }
         />
       ))}
     </div>

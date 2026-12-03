@@ -9,7 +9,7 @@ const ReviewEmptyState = ({ title, body }: { title: string; body: string }) => (
     transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
     className="mx-auto mt-16 w-full max-w-xl rounded-[28px] bg-gradient-to-br from-violet/60 via-pink/40 to-orange/40 p-px shadow-[0_30px_90px_-30px_rgba(168,85,247,0.6)]"
   >
-    <div className="flex flex-col items-center gap-4 rounded-[27px] bg-surface/90 p-10 text-center backdrop-blur-xl">
+    <div className="flex flex-col items-center gap-4 rounded-[27px] bg-surface/90 p-10 text-center">
       <span className="text-4xl">🔍</span>
       <p className="text-2xl font-semibold text-ink">{title}</p>
       <p className="text-muted">{body}</p>
