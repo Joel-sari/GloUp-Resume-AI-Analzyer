@@ -17,7 +17,6 @@ import JobMatch from '~/components/review/JobMatch';
 import QuickChecks from '~/components/review/QuickChecks';
 import { PreviewSkeleton, ResumePreview } from '~/components/review/ResumePreview';
 import ReviewEmptyState from '~/components/review/ReviewEmptyState';
-import GlowHeadline from '~/components/review/GlowHeadline';
 import TargetRole from '~/components/review/TargetRole';
 import { usePuterStore } from '~/lib/puter';
 import { normalizeFeedback } from '~/lib/feedback';
@@ -27,6 +26,11 @@ import { computePoints } from '~/lib/points';
 import { useRecheck } from '~/lib/recheck';
 import { extractPdfText, MAX_RESUME_TEXT } from '~/lib/resumeChecks';
 import { useCardSpotlight } from '~/lib/useCardSpotlight';
+import VersionBar, { type VersionEntry } from '~/components/review/VersionBar';
+import { listResumes } from '~/lib/resumes';
+import { groupVersions } from '~/lib/versions';
+import { summarizeRevision, type SummaryBucket } from '~/lib/revision';
+import { ReadOnlyContext } from '~/lib/readOnly';
 
 
 export const meta = () => ([
@@ -69,13 +73,16 @@ const Resume = () => {
   const [resumeText, setResumeText] = useState<string | undefined>();
   // set when this is a revised version; the earlier version may have been deleted since
   const [revision, setRevision] = useState<ResumeRevision | undefined>();
-  const [previousExists, setPreviousExists] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [job, setJob] = useState<Pick<Resume, "companyName" | "jobTitle" | "jobDescription" | "jobUrl">>({});
   const [checks, setChecks] = useState<ResumeChecks | undefined>();
   const [status, setStatus] = useState<Status>('loading');
   const [tab, setTab] = useState<TabKey>('fixes');
   const tabBarRef = useRef<HTMLDivElement>(null);
+  // every version of this resume for this job, and the newest finished one
+  const [versions, setVersions] = useState<{ list: VersionEntry[]; latest: VersionEntry } | null>(null);
+  // "still there" / "new" on the results card open the deck at that card
+  const [jumpRequest, setJumpRequest] = useState<{ bucket: SummaryBucket; at: number } | null>(null);
 
   // glow on whichever card the cursor is over (see app.css .review-card)
   useCardSpotlight();
@@ -151,9 +158,6 @@ const Resume = () => {
       setResumePath(data.resumePath);
       setResumeText(data.resumeText);
       setRevision(data.revision);
-      if (data.revision?.parentId) {
-        kv.get(`resume:${data.revision.parentId}`).then((r) => !cancelled && setPreviousExists(Boolean(r)), () => {});
-      }
 
       // the PDF and the preview image download together, not one after the other
       // (the preview is only for the UI, so a missing one isn't fatal)
@@ -210,6 +214,26 @@ const Resume = () => {
     };
   }, [id, isLoading]);
 
+  // the other versions, for the History list and to know if this one is the latest
+  // (in the background: the page doesn't wait for it)
+  useEffect(() => {
+    if (isLoading || !auth.isAuthenticated || !id) return;
+    let cancelled = false;
+    // the old list stays up while switching versions, so the switcher can slide to the new one
+    listResumes()
+      .then((all) => {
+        const group = groupVersions(all).find((g) => g.versions.some((v) => v.id === id));
+        if (cancelled) return;
+        if (!group || group.versions.length < 2) return setVersions(null);
+        const entry = (r: Resume): VersionEntry => ({ id: r.id, version: r.revision?.version ?? 1 });
+        setVersions({ list: group.versions.map(entry), latest: entry(group.latest) });
+      })
+      .catch((err) => console.error('Could not load the other versions', err));
+    return () => {
+      cancelled = true;
+    };
+  }, [id, isLoading, auth.isAuthenticated]);
+
   // which fixes the user has resolved or ignored (saved per resume)
   useEffect(() => {
     if (isLoading || !auth.isAuthenticated || !id) return;
@@ -220,17 +244,21 @@ const Resume = () => {
   const statuses = useFixProgress((s) => s.statuses);
   const disputes = useFixProgress((s) => s.disputes);
 
-  // counts across every category, for the hero line
-  const allTips = feedback
-    ? [feedback.ATS, feedback.toneAndStyle, feedback.content, feedback.structure, feedback.skills].flatMap((c) => c.tips ?? [])
-    : [];
-  const fixes = allTips.filter((t) => t.type === 'improve').length;
-  const strengths = allTips.length - fixes;
   const openFixes = feedback ? countFixes(feedback, statuses).open : 0;
   const points = feedback ? computePoints(feedback, statuses, disputes) : null;
   // the real score includes points from rechecks the user won
   const verdict = points ? verdictFor(points.current) : null;
   const hasJob = Boolean(job.jobTitle?.trim() || job.jobDescription?.trim());
+
+  // an older version (a newer one exists): its fixes are view only, and
+  // "Upload revised version" continues from the newest
+  const readOnly = versions && versions.latest.id !== id ? { latestVersion: versions.latest.version, latestHref: `/resume/${versions.latest.id}` } : null;
+  const reviseHref = `/upload?revise=${versions?.latest.id ?? id}`;
+  const summary = feedback && revision ? summarizeRevision(feedback, revision.history) : null;
+  const jumpTo = (bucket: SummaryBucket) => {
+    setJumpRequest({ bucket, at: Date.now() });
+    startFixing();
+  };
 
   const missingReqs = feedback?.requirements?.filter((r) => r.status === 'missing').length ?? 0;
   const tabs: { key: TabKey; label: string; count?: number }[] = [
@@ -242,6 +270,7 @@ const Resume = () => {
 
   return (
     <MotionConfig reducedMotion="user">
+      <ReadOnlyContext.Provider value={readOnly}>
       <main className="relative overflow-clip bg-[url('/images/bg-main-gloup.webp')] bg-cover">
         <AuroraBackground />
 
@@ -251,17 +280,25 @@ const Resume = () => {
           <div className="mx-auto w-full max-w-[1400px] px-4 pb-20 pt-8 sm:px-8">
             {/* top bar */}
             <motion.div {...fadeUp(0)} className="flex flex-wrap items-center justify-between gap-3">
-              <Link to="/" className="back-button rounded-full px-4 py-2 text-sm font-semibold">
-                <BackIcon />
-                Back to dashboard
-              </Link>
+              <div className="flex flex-wrap items-center gap-3">
+                <Link to="/" className="back-button rounded-full px-4 py-2 text-sm font-semibold">
+                  <BackIcon />
+                  Back to dashboard
+                </Link>
+                {/* more than one version: V1 · V2 · V3 */}
+                {versions && id && versions.list.some((v) => v.id === id) && <VersionBar versions={versions.list} currentId={id} />}
+              </div>
               <div className="flex flex-wrap items-center gap-2">
               {status === 'ready' && (
-                <Link to={`/upload?revise=${id}`} className="back-button rounded-full px-4 py-2 text-sm font-semibold">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+                <Link
+                  to={reviseHref}
+                  aria-label="Upload revised version"
+                  title="Upload revised version"
+                  className="back-button rounded-full p-2.5"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
                     <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
                   </svg>
-                  Upload revised version
                 </Link>
               )}
               {resumeUrl && (
@@ -284,20 +321,10 @@ const Resume = () => {
               />
             ) : (
               <>
-                {/* header: headline + the role it was scored against */}
-                <div className="mt-8 flex flex-col items-start gap-4">
-                  <motion.span
-                    {...fadeUp(0.05)}
-                    className="inline-flex w-fit items-center gap-2 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-accent"
-                  >
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-                    Resume review
-                  </motion.span>
-                  <GlowHeadline />
-                  <motion.div {...fadeUp(0.5)} className="max-w-full">
-                    <TargetRole jobTitle={job.jobTitle} companyName={job.companyName} jobDescription={job.jobDescription} jobUrl={job.jobUrl} />
-                  </motion.div>
-                </div>
+                {/* header: the job this resume was scored against is the headline */}
+                <motion.div {...fadeUp(0.05)} className="mt-8 max-w-full">
+                  <TargetRole jobTitle={job.jobTitle} companyName={job.companyName} jobDescription={job.jobDescription} jobUrl={job.jobUrl} />
+                </motion.div>
 
                 {/*
                   Desktop: left = the result (score + resume, sticky), right = the work (tabs).
@@ -329,24 +356,6 @@ const Resume = () => {
                                 <span className={`text-sm leading-6 ${feedback.headline ? 'text-ink' : 'text-muted'}`}>
                                   {feedback.headline ?? verdict.blurb}
                                 </span>
-                                <div className="mt-1 flex flex-wrap justify-center gap-2 sm:justify-start">
-                                  <button
-                                    type="button"
-                                    onClick={() => selectTab('fixes')}
-                                    className={`rounded-full px-3 py-1 text-sm font-semibold transition-transform hover:scale-105 ${
-                                      fixes > 0 && openFixes === 0 ? 'bg-badge-green text-badge-green-text' : 'bg-badge-yellow text-badge-yellow-text'
-                                    }`}
-                                  >
-                                    {fixes > 0 && openFixes === 0
-                                      ? `✓ All ${fixes} fixes handled`
-                                      : openFixes < fixes
-                                        ? `${openFixes} of ${fixes} fixes left →`
-                                        : `${fixes} ${fixes === 1 ? 'fix' : 'fixes'} to make →`}
-                                  </button>
-                                  <span className="rounded-full bg-badge-green px-3 py-1 text-sm font-semibold text-badge-green-text">
-                                    {strengths} {strengths === 1 ? 'strength' : 'strengths'}
-                                  </span>
-                                </div>
                               </div>
                             </div>
                           </div>
@@ -379,19 +388,20 @@ const Resume = () => {
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
                         >
-                          {revision && points && (
-                            <CompareCard revision={revision} current={points.current} feedback={feedback} previousExists={previousExists} />
-                          )}
-
                           {points && (
                             <ProjectionCard
-                              reviseHref={`/upload?revise=${id}`}
+                              reviseHref={reviseHref}
                               summary={points}
                               hasJob={hasJob}
                               onOpenClick={() => selectTab('fixes')}
                               onGapsClick={() => showSection('breakdown', 'points-gaps')}
                               onStartFixing={startFixing}
-                            />
+                              since={revision ? { version: revision.previous.version, score: revision.previous.score } : undefined}
+                            >
+                              {revision && feedback && (
+                                <CompareCard revision={revision} current={points.current} feedback={feedback} summary={summary} onJump={jumpTo} />
+                              )}
+                            </ProjectionCard>
                           )}
 
                           {/* tab bar: sticks to the top while you scroll a panel */}
@@ -436,7 +446,7 @@ const Resume = () => {
                               exit={{ opacity: 0, y: -10 }}
                               transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
                             >
-                              {tab === 'fixes' && <FixDeck feedback={feedback} reviseHref={`/upload?revise=${id}`} history={revision?.history} />}
+                              {tab === 'fixes' && <FixDeck feedback={feedback} reviseHref={reviseHref} history={revision?.history} jumpRequest={jumpRequest} />}
                               {tab === 'breakdown' && (
                                 <>
                                   <Summary feedback={feedback}/>
@@ -488,6 +498,7 @@ const Resume = () => {
         </div>
         {resumePath && points && <RecheckDialog resumePath={resumePath} resumeText={resumeText} jobTitle={job.jobTitle} jobDescription={job.jobDescription} score={points.current} />}
       </main>
+      </ReadOnlyContext.Provider>
     </MotionConfig>
   );
 };

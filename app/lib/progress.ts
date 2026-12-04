@@ -10,7 +10,14 @@ import { ALL_CATEGORIES, type CategoryKey } from "./score";
 export type FixStatus = "resolved" | "ignored";
 export type FixStatuses = Record<string, FixStatus>;
 
-/** The result of rechecking one skipped fix. One per fix, never replaced. */
+/**
+ * Which recheck rules decided a verdict. 1 (or missing): the AI gave the
+ * verdict itself. 2: the AI answers fixed questions and code decides
+ * (decideRecheck in recheck.ts).
+ */
+export const RECHECK_RULES = 2;
+
+/** The result of rechecking one skipped fix. One per fix (see canRedoRecheck). */
 export interface Dispute {
   reason: string; // what the user said the AI got wrong
   userIsRight: boolean; // true = the fix was wrong; its points count toward the real score
@@ -18,7 +25,14 @@ export interface Dispute {
   at: number;
   /** set when the verdict was won on an earlier version and carried over */
   fromVersion?: number;
+  /** the rules that decided it (missing on old verdicts = 1) */
+  rules?: number;
+  /** what decided it under rules 2: a broken rule, not applying to the job, the resume (fact), or the argument (judgment) */
+  basis?: "rule" | "job" | "fact" | "judgment";
 }
+
+/** A loss decided by the old rules gets one recheck under the new ones. */
+export const canRedoRecheck = (d?: Dispute) => Boolean(d && !d.userIsRight && (d.rules ?? 1) < RECHECK_RULES);
 export type Disputes = Record<string, Dispute>;
 
 /** What to show for a fix: its status, or "corrected" once a recheck agreed it was wrong. */
@@ -156,7 +170,8 @@ export const useFixProgress = create<ProgressState>((set, get) => ({
 
   addDispute: (key, dispute) => {
     const { resumeId, loaded, disputes } = get();
-    if (!resumeId || !loaded || disputes[key]) return false;
+    // one recheck per fix; the only exception is a redo of an old-rules loss
+    if (!resumeId || !loaded || (disputes[key] && !canRedoRecheck(disputes[key]))) return false;
     set({ disputes: { ...disputes, [key]: dispute }, error: null });
     // Not rolled back on failure: the recheck already happened, so keep its
     // result on screen; the next successful save writes it.

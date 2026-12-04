@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import Sparkle from '~/components/ui/Sparkle'
 import AnimatedNumber from '~/components/ui/AnimatedNumber'
-import { useFixProgress } from '~/lib/progress'
+import { canRedoRecheck, useFixProgress } from '~/lib/progress'
 import { MAX_REASON, MIN_REASON, recheckFix, useRecheck } from '~/lib/recheck'
 
 interface RecheckDialogProps {
@@ -113,18 +113,22 @@ const RecheckDialog = ({ resumePath, resumeText, jobTitle, jobDescription, score
   const checking = phase.kind === 'checking';
   const tooShort = reason.trim().length < MIN_REASON;
 
-  const submit = async () => {
-    if (!target || tooShort || checking) return;
+  // ask the AI, let the code decide, save it (a redo replaces an old-rules loss)
+  const run = async (why: string) => {
+    if (!target || checking) return;
     setPhase({ kind: 'checking' });
     try {
-      const verdict = await recheckFix({ resumePath, resumeText, target, reason, jobTitle, jobDescription });
+      const verdict = await recheckFix({ resumePath, resumeText, target, reason: why, jobTitle, jobDescription });
       setFresh(true);
-      const saved = addDispute(target.key, { reason: reason.trim(), ...verdict, at: Date.now() });
-      if (!saved) setPhase({ kind: 'error', message: 'This fix was already rechecked.' });
+      const saved = addDispute(target.key, { reason: why.trim(), ...verdict, at: Date.now() });
+      setPhase(saved ? { kind: 'form' } : { kind: 'error', message: 'This fix was already rechecked.' });
     } catch (err) {
       setPhase({ kind: 'error', message: err instanceof Error ? err.message : 'Something went wrong. Try again.' });
     }
   };
+  const submit = () => (tooShort ? undefined : run(reason));
+  // an old verdict (the AI decided it alone) that went against you: one redo, same reason
+  const canRedo = canRedoRecheck(dispute);
 
   return (
     <dialog
@@ -171,9 +175,9 @@ const RecheckDialog = ({ resumePath, resumeText, jobTitle, jobDescription, score
           )}
 
           <AnimatePresence mode="wait" initial={false}>
-            {dispute ? (
+            {dispute && !checking ? (
               <motion.div
-                key="verdict"
+                key={`verdict-${dispute.at}`}
                 role="status"
                 initial={fresh ? { opacity: 0, scale: 0.94, y: 12 } : false}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -193,6 +197,21 @@ const RecheckDialog = ({ resumePath, resumeText, jobTitle, jobDescription, score
                     You said: <span className="italic">“{dispute.reason}”</span>
                   </p>
                 </div>
+                {canRedo && (
+                  <div className="flex flex-col gap-2 rounded-2xl border border-accent/30 bg-accent/10 p-3.5">
+                    <p className="text-sm text-ink">
+                      This was decided by our old recheck rules. You get one more look under the new ones, with the same reason.
+                    </p>
+                    {phase.kind === 'error' && <p role="alert" className="text-sm font-medium text-badge-red-text">{phase.message}</p>}
+                    <button
+                      type="button"
+                      onClick={() => void run(dispute.reason)}
+                      className="inline-flex w-fit items-center gap-1.5 rounded-full border border-accent/50 px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-accent/15"
+                    >
+                      <Sparkle className="h-4 w-4 text-accent" /> Recheck with the new rules
+                    </button>
+                  </div>
+                )}
                 <button type="button" onClick={close} className="primary-button w-full py-2.5 font-semibold hover:primary-gradient-hover">
                   {dispute.userIsRight ? 'Nice' : 'Got it'}
                 </button>

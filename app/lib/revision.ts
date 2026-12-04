@@ -239,3 +239,54 @@ export function originOf(tip: FeedbackTip, history?: PriorTip[]): TipOrigin | nu
   if (prior.decision === "resolved") return { kind: "still-there", version: prior.fromVersion };
   return { kind: "carried", version: prior.fromVersion, decision: prior.decision };
 }
+
+// ---- the "Version N results" summary and the deck order on a revision ----
+
+export interface RevisionSummary {
+  /** issues from the previous version the AI no longer raises */
+  landed: number;
+  /** raised again: ones you marked resolved, and ones you hadn't got to */
+  stillThere: number;
+  /** raised for the first time */
+  fresh: number;
+  /** your passes and won rechecks, raised again and already applied */
+  carried: number;
+}
+
+/** Counts for the results card. Null without memory (job changed, or an older record). */
+export function summarizeRevision(feedback: Feedback, history?: PriorTip[]): RevisionSummary | null {
+  if (!history?.length) return null;
+  const summary: RevisionSummary = { landed: 0, stillThere: 0, fresh: 0, carried: 0 };
+  const raised = new Set<string>();
+  for (const { key } of ALL_CATEGORIES) {
+    for (const tip of feedback[key].tips) {
+      const origin = originOf(tip, history);
+      if (!origin) continue;
+      if (tip.previousId) raised.add(tip.previousId);
+      if (origin.kind === "new") summary.fresh++;
+      else if (origin.kind === "still-there" || origin.decision === "open") summary.stillThere++;
+      else summary.carried++;
+    }
+  }
+  // passes and corrections that weren't raised again were held back by the
+  // memory itself, so only resolved and open ones count as landed
+  summary.landed = history.filter((p) => (p.decision === "resolved" || p.decision === "open") && !raised.has(p.id)).length;
+  return summary;
+}
+
+/**
+ * Deck order on a revision: what you thought you'd fixed but is still there,
+ * then what you hadn't got to, then new fixes, then carried-over passes and
+ * corrections (already settled) at the back.
+ */
+export function deckRank(origin: TipOrigin | null): number {
+  if (!origin) return 2;
+  if (origin.kind === "still-there") return 0;
+  if (origin.kind === "new") return 2;
+  return origin.decision === "open" ? 1 : 3;
+}
+
+/** Which summary bucket a card is in, for jumping to it from the results card. */
+export type SummaryBucket = "stillThere" | "fresh";
+export const bucketOf = (origin: TipOrigin | null): SummaryBucket | null =>
+  !origin ? null : origin.kind === "new" ? "fresh" : origin.kind === "still-there" || origin.decision === "open" ? "stillThere" : null;

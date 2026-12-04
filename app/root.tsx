@@ -22,6 +22,10 @@ export const links: Route.LinksFunction = () => [
   },
 ];
 
+// Link previews need absolute URLs, so these point at the live site.
+const SITE_URL = "https://gloupresume.com";
+const SHARE_DESCRIPTION = "A job-matched resume score, line-by-line fixes, and a score that climbs as you fix them.";
+
 export function Layout({ children }: { children: React.ReactNode }) {
 
   // the init that comes from out usePuterStore() starts our connection up with Puter
@@ -51,6 +55,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <Meta />
         <Links />
+        {/* the link preview card (iMessage, LinkedIn, Discord, Slack, X); same on every page */}
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="GloUp" />
+        <meta property="og:url" content={SITE_URL} />
+        <meta property="og:title" content="GloUp: Give your resume the Glow Up" />
+        <meta property="og:description" content={SHARE_DESCRIPTION} />
+        <meta property="og:image" content={`${SITE_URL}/og-image.png`} />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="GloUp: a resume score climbing from 68 to 84 with your fixes" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="theme-color" content="#0a0a0f" />
       </head>
       <body>
         <script src="https://js.puter.com/v2/"></script>

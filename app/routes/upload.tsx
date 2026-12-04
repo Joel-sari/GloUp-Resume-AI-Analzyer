@@ -11,7 +11,8 @@ import { usePuterStore } from "~/lib/puter";
 import { useNavigate, useSearchParams } from "react-router";
 import CompanyLogo from "~/components/ui/CompanyLogo";
 import SameJobDialog, { type SameJobMatch } from "~/components/upload/SameJobDialog";
-import { findSameJob } from "~/lib/versions";
+import { listResumes } from "~/lib/resumes";
+import { findSameJob, groupVersions } from "~/lib/versions";
 import { readResumeProgress, seedProgress, type ResumeProgress } from "~/lib/progress";
 import { applyHistory, buildHistory, checkWording, snapshotPrevious } from "~/lib/revision";
 import { convertPdfToImage } from "~/lib/pdftoimg";
@@ -128,13 +129,17 @@ const Upload = () => {
     let cancelled = false;
     (async () => {
       const raw = await kv.get(`resume:${reviseId}`);
-      const parent = raw ? (JSON.parse(raw) as Resume) : null;
+      let parent = raw ? (JSON.parse(raw) as Resume) : null;
       // a version that never got its analysis has nothing to compare with
       if (!parent?.feedback) {
         if (!cancelled) setReviseMissing(true);
         return;
       }
-      const progress = await readResumeProgress(reviseId).catch(() => ({ statuses: {}, disputes: {} }));
+      // revising an older version (from an old link or the history list)
+      // continues from the newest one, so there's never a second "v2"
+      const group = groupVersions(await listResumes().catch(() => [])).find((g) => g.versions.some((v) => v.id === parent!.id));
+      if (group?.latest.feedback && group.latest.id !== parent.id) parent = group.latest;
+      const progress = await readResumeProgress(parent.id).catch(() => ({ statuses: {}, disputes: {} }));
       if (cancelled) return;
       setRevising({ parent, progress });
       setFields({ companyName: parent.companyName ?? "", jobTitle: parent.jobTitle ?? "", jobDescription: parent.jobDescription ?? "" });
@@ -152,17 +157,7 @@ const Upload = () => {
   // the same job right away (and offer to save this as its next version).
   const existing = useRef<Promise<Resume[]> | null>(null);
   const loadExisting = () =>
-    (existing.current ??= (async () => {
-      const items = ((await kv.list("resume:*", true)) ?? []) as KVItem[];
-      return items.flatMap((item) => {
-        if (!item.key?.startsWith("resume:")) return [];
-        try {
-          return [JSON.parse(item.value) as Resume];
-        } catch {
-          return [];
-        }
-      });
-    })().catch(() => []));
+    (existing.current ??= listResumes().catch(() => []));
   useEffect(() => {
     if (!isLoading && auth.isAuthenticated && !reviseId) loadExisting();
   }, [isLoading, auth.isAuthenticated, reviseId]);

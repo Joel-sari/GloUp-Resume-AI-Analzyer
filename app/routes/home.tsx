@@ -11,6 +11,7 @@ import { useCardSpotlight } from "~/lib/useCardSpotlight";
 import { useDisplayName } from "~/lib/profile";
 import { deleteProgress, readAllProgress, type ResumeProgress } from "~/lib/progress";
 import { computePoints } from "~/lib/points";
+import { listResumes } from "~/lib/resumes";
 import { groupVersions, type VersionGroup } from "~/lib/versions";
 
 export function meta({}: Route.MetaArgs) {
@@ -73,18 +74,7 @@ export default function Home() {
 
     const loadResumes = async () => {
       setLoadingResumes(true);
-      const items = ((await kv.list("resume:*", true)) ?? []) as KVItem[];
-      const parsed = items.flatMap((item) => {
-        // only resume records (other keys, like the user's profile, live in the same store)
-        if (!item.key?.startsWith("resume:")) return [];
-        try {
-          return [JSON.parse(item.value) as Resume];
-        } catch {
-          return []; // skip a corrupted record rather than breaking the page
-        }
-      });
-      // newest first; records from before createdAt existed go last
-      parsed.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+      const parsed = await listResumes();
       if (!cancelled) setResumes(parsed);
       // progress is extra: if it can't be read, cards just show their full fix count
       const statuses = await readAllProgress().catch(() => ({}));

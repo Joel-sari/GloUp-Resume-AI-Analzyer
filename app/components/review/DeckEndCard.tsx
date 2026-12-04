@@ -194,7 +194,7 @@ const StillOpen = ({ counts, onReviewOpen }: { counts: DeckCounts; onReviewOpen:
       <p className="max-w-sm text-sm text-muted">
         {counts.wonBack > 0 && (
           <>
-            <span className="text-gold font-bold">+{counts.wonBack} pts</span> won back so far.{' '}
+            <span className="text-gold font-bold">+{counts.wonBack} {counts.wonBack === 1 ? 'pt' : 'pts'}</span> won back so far.{' '}
           </>
         )}
         Finish them, or come back any time. Your progress is saved.

@@ -5,6 +5,8 @@ import AnimatedNumber from '~/components/ui/AnimatedNumber'
 import Sparkle from '~/components/ui/Sparkle'
 import PointsBar from '~/components/score/PointsBar'
 import type { PointsSummary } from '~/lib/points'
+import { DeltaChip } from '~/components/review/CompareCard'
+import { changeOf } from '~/lib/revision'
 
 interface ProjectionCardProps {
   summary: PointsSummary;
@@ -15,6 +17,10 @@ interface ProjectionCardProps {
   onStartFixing?: () => void;
   /** where "Upload revised version" goes */
   reviseHref?: string;
+  /** on a revision: the version before, for the "↑ 7 since V1" chip next to the score */
+  since?: { version: number; score: number };
+  /** on a revision: what changed since that version (counts, details), shown inside this card */
+  children?: React.ReactNode;
 }
 
 // sparkles drifting up around the big number, a little out of step
@@ -35,7 +41,7 @@ const BURST = Array.from({ length: 16 }, (_, i) => {
  * Where this resume is heading: "68 → 76" in gold, the points bar, and the
  * next step. Its own section so the score card stays about the score.
  */
-const ProjectionCard = ({ summary, hasJob, onOpenClick, onGapsClick, onStartFixing, reviseHref }: ProjectionCardProps) => {
+const ProjectionCard = ({ summary, hasJob, onOpenClick, onGapsClick, onStartFixing, reviseHref, since, children }: ProjectionCardProps) => {
   const { current, projected, wonBack, potential, available, corrected } = summary;
   const rising = wonBack > 0;
   const room = available - corrected - wonBack; // points still to win (open or skipped)
@@ -70,7 +76,7 @@ const ProjectionCard = ({ summary, hasJob, onOpenClick, onGapsClick, onStartFixi
               animate={{ opacity: 1, y: 0 }}
               className="text-gold text-sm font-extrabold tabular-nums"
             >
-              +{wonBack} pts won back
+              +{wonBack} {wonBack === 1 ? 'pt' : 'pts'} won back
             </motion.span>
           )}
         </div>
@@ -84,7 +90,10 @@ const ProjectionCard = ({ summary, hasJob, onOpenClick, onGapsClick, onStartFixi
             {/* now */}
             <div className="flex flex-col">
               <span className="text-4xl font-bold leading-none tabular-nums text-muted">{current}</span>
-              <span className="mt-1.5 text-xs text-muted">now</span>
+              <span className="mt-1.5 flex items-center gap-1.5 text-xs text-muted">
+                now
+                {since && <DeltaChip change={changeOf(since.score, current)} delta={current - since.score} label={`since V${since.version}`} />}
+              </span>
             </div>
 
             {/* the track from now to where you're headed, with light running along it */}
@@ -163,6 +172,8 @@ const ProjectionCard = ({ summary, hasJob, onOpenClick, onGapsClick, onStartFixi
           <PointsBar summary={summary} hasJob={hasJob} onOpenClick={onOpenClick} onGapsClick={onGapsClick} />
         </div>
 
+        {children}
+
         {available > 0 && (
           <div className="relative border-t border-border pt-4 text-sm">
             {rising ? (
@@ -170,7 +181,7 @@ const ProjectionCard = ({ summary, hasJob, onOpenClick, onGapsClick, onStartFixi
                 <p className="text-muted">
                   {room > 0 ? (
                     <>
-                      <span className="font-semibold text-ink">{room} more pts</span> are waiting in your fixes.{' '}
+                      <span className="font-semibold text-ink">{room} more {room === 1 ? 'pt is' : 'pts are'}</span> waiting in your fixes.{' '}
                     </>
                   ) : null}
                   Make them real with your revised resume.

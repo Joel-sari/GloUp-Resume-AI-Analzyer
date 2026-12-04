@@ -9,7 +9,15 @@ import { IMPACT_STYLE, topFixes, type RankedFix } from '~/lib/score'
 import { fixKey, fixState, useFixProgress, type Dispute, type FixState, type FixStatus } from '~/lib/progress'
 import { recheckTarget, useRecheck } from '~/lib/recheck'
 import { computePoints } from '~/lib/points'
-import { originOf, type TipOrigin } from '~/lib/revision'
+import { bucketOf, deckRank, originOf, type SummaryBucket, type TipOrigin } from '~/lib/revision'
+import { useReadOnly } from '~/lib/readOnly'
+
+// impact as colored text (not a chip) on the card header
+const IMPACT_TEXT: Record<TipImpact, string> = {
+  high: 'text-badge-red-text',
+  medium: 'text-badge-yellow-text',
+  low: 'text-muted',
+};
 
 // How the stack looks: depth 0 is the card on top, 1-2 peek out behind it.
 const STACK_DEPTH = 3;
@@ -96,7 +104,9 @@ const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
  */
 const PassPrompt = ({
   points, dispute, carriedFrom, onRecheck, onNext,
-}: { points?: number; dispute?: Dispute; carriedFrom?: number; onRecheck: () => void; onNext: () => void }) => (
+}: { points?: number; dispute?: Dispute; carriedFrom?: number; onRecheck: () => void; onNext: () => void }) => {
+  const readOnly = useReadOnly();
+  return (
   <motion.div
     initial={{ opacity: 0 }}
     animate={{ opacity: 1 }}
@@ -118,14 +128,14 @@ const PassPrompt = ({
       </>
     ) : (
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }} className="flex flex-col items-center gap-2">
-        <p className="text-2xl font-bold text-ink sm:text-3xl">{carriedFrom ? `You passed this on v${carriedFrom}` : 'Why pass on this one?'}</p>
-        <p className="max-w-sm text-sm text-muted">
+        <p className="text-2xl font-bold text-ink sm:text-3xl">{readOnly ? 'You passed this one' : carriedFrom ? `You passed this on v${carriedFrom}` : 'Why pass on this one?'}</p>
+        {!readOnly && <p className="max-w-sm text-sm text-muted">
           {points ? (
             <>If the AI got it wrong, a recheck can win back its <span className="font-semibold text-ink">{points} {points === 1 ? 'pt' : 'pts'}</span>.</>
           ) : (
             'If the AI got it wrong, it can take another look.'
           )}
-        </p>
+        </p>}
       </motion.div>
     )}
     <motion.div
@@ -141,16 +151,19 @@ const PassPrompt = ({
           See why
         </button>
       ) : (
-        <button type="button" onClick={onRecheck} className="primary-button inline-flex w-fit items-center gap-1.5 px-4 py-2 text-sm font-semibold hover:primary-gradient-hover">
-          <Sparkle className="h-4 w-4" /> The AI got it wrong
-        </button>
+        !readOnly && (
+          <button type="button" onClick={onRecheck} className="primary-button inline-flex w-fit items-center gap-1.5 px-4 py-2 text-sm font-semibold hover:primary-gradient-hover">
+            <Sparkle className="h-4 w-4" /> The AI got it wrong
+          </button>
+        )
       )}
       <button type="button" onClick={onNext} className="back-button rounded-full px-4 py-2 text-sm font-semibold">
-        {dispute || carriedFrom ? 'Next fix →' : "It's fair, just pass"}
+        {dispute || carriedFrom || readOnly ? 'Next fix →' : "It's fair, just pass"}
       </button>
     </motion.div>
   </motion.div>
-);
+  );
+};
 
 const Front = ({
   fix, n, total, status, points, dispute, origin, onRecheck, onNext,
@@ -165,16 +178,22 @@ const Front = ({
         status === 'ignored' ? 'select-none opacity-40 blur-[6px]' : status ? 'opacity-45' : ''
       }`}
     >
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+      {/* "Fix 1 of 10", then plain "Skills · High impact", points and where it came from on the right */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
         <span className="rounded-full primary-gradient px-2.5 py-1 font-bold text-white">Fix {n} of {total}</span>
-        <span className="rounded-full border border-border px-2.5 py-1 font-semibold text-muted">{fix.categoryLabel}</span>
-        {fix.impact && (
-          <span className={`rounded-full px-2.5 py-1 font-semibold ${IMPACT_STYLE[fix.impact].className}`}>
-            {IMPACT_STYLE[fix.impact].label}
-          </span>
-        )}
-        <PointsChip points={points} status={status} className="px-2.5! py-1! text-xs!" />
-        <OriginChip origin={origin} />
+        <span className="font-semibold text-muted">
+          {fix.categoryLabel}
+          {fix.impact && (
+            <>
+              <span aria-hidden className="mx-1.5 text-muted/50">·</span>
+              <span className={IMPACT_TEXT[fix.impact]}>{IMPACT_STYLE[fix.impact].label}</span>
+            </>
+          )}
+        </span>
+        <span className="ml-auto flex items-center gap-2">
+          <OriginChip origin={origin} />
+          <PointsChip points={points} status={status} className="px-2.5! py-1! text-xs!" />
+        </span>
       </div>
 
       <p className={`text-2xl font-bold leading-snug text-ink sm:text-3xl ${status === 'resolved' ? 'line-through decoration-badge-green-text/60' : ''}`}>
@@ -332,8 +351,24 @@ const DeckCard = ({
 };
 
 /** Every fix as a flash card: flip for the how-to, then resolve or pass on it. */
-const FixDeck = ({ feedback, reviseHref = '/upload', history }: { feedback: Feedback; reviseHref?: string; history?: PriorTip[] }) => {
-  const fixes = topFixes(feedback, Infinity);
+interface FixDeckProps {
+  feedback: Feedback;
+  reviseHref?: string;
+  /** what the user decided on the version before (revisions with memory) */
+  history?: PriorTip[];
+  /** from the results card: go to the first card in this bucket (at = when asked, so repeats work) */
+  jumpRequest?: { bucket: SummaryBucket; at: number } | null;
+}
+
+const FixDeck = ({ feedback, reviseHref = '/upload', history, jumpRequest }: FixDeckProps) => {
+  const readOnly = useReadOnly();
+  // on a revision: still-there first, then not-yet-done, then new, then settled carry-overs
+  const fixes = history?.length
+    ? topFixes(feedback, Infinity)
+        .map((fix, i) => ({ fix, i, rank: deckRank(originOf(fix, history)) }))
+        .sort((a, b) => a.rank - b.rank || a.i - b.i)
+        .map(({ fix }) => fix)
+    : topFixes(feedback, Infinity);
   const keys = fixes.map((fix) => fixKey(fix.category, fix));
   const statuses = useFixProgress((s) => s.statuses);
   const disputes = useFixProgress((s) => s.disputes);
@@ -388,6 +423,14 @@ const FixDeck = ({ feedback, reviseHref = '/upload', history }: { feedback: Feed
   };
   const go = (d: number) => jump(Math.min(Math.max(index + d, 0), fixes.length));
 
+  // "still there" / "new" on the results card: open the first card of that kind
+  useEffect(() => {
+    if (!jumpRequest) return;
+    const i = fixes.findIndex((fix) => bucketOf(originOf(fix, history)) === jumpRequest.bucket);
+    if (i >= 0) jump(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpRequest?.at]);
+
   // The next fix that still needs attention: after this one first, then
   // wrapping around. Read from the store, which already has the latest click.
   const nextOpenAfter = (from: number) => {
@@ -397,7 +440,7 @@ const FixDeck = ({ feedback, reviseHref = '/upload', history }: { feedback: Feed
   };
 
   const act = (status: FixStatus) => {
-    if (atEnd || corrected) return;
+    if (atEnd || corrected || readOnly) return;
     const key = keys[index];
     // pressing the active button again undoes it
     if (current === status) {
@@ -421,6 +464,8 @@ const FixDeck = ({ feedback, reviseHref = '/upload', history }: { feedback: Feed
   const deckRef = useRef<HTMLDivElement>(null);
   const recheckCurrent = () => {
     if (atEnd) return;
+    // an older version can show a finished recheck, not start one
+    if (readOnly && !disputes[keys[index]]) return;
     openRecheck(recheckTarget(fixes[index].category, fixes[index], points.byKey[keys[index]]));
   };
   const passToNext = () => {
@@ -434,7 +479,7 @@ const FixDeck = ({ feedback, reviseHref = '/upload', history }: { feedback: Feed
   const swipe = (side: 'left' | 'right') => {
     if (atEnd) return;
     const key = keys[index];
-    if (side === 'right' && current !== 'resolved' && !corrected) {
+    if (side === 'right' && current !== 'resolved' && !corrected && !readOnly) {
       setStatus(key, 'resolved');
       if (useFixProgress.getState().statuses[key] !== 'resolved') return;
       celebrate(key);
@@ -470,10 +515,17 @@ const FixDeck = ({ feedback, reviseHref = '/upload', history }: { feedback: Feed
           <h3 className="text-2xl font-bold text-ink">
             Your fixes, <span className="text-gradient">one at a time</span>
           </h3>
+          {readOnly ? (
+            <p className="text-sm text-muted">
+              An older version, so it's view only. Keep fixing on{' '}
+              <a href={readOnly.latestHref} className="font-semibold text-accent underline-offset-2 hover:underline">V{readOnly.latestVersion} →</a>
+            </p>
+          ) : (
           <p className="text-sm text-muted">
             Tap a card to see how. Swipe <span className="font-semibold text-badge-green-text">right</span> once it's fixed,{' '}
             <span className="font-semibold text-badge-yellow-text">left</span> to come back later.
           </p>
+          )}
         </div>
         <div className="relative shrink-0 text-right text-sm text-muted">
           <p>
@@ -540,7 +592,7 @@ const FixDeck = ({ feedback, reviseHref = '/upload', history }: { feedback: Feed
           atEnd
             ? `${counts.open} fixes still open`
             : `Fix ${index + 1} of ${fixes.length}: ${fixes[index].tip}.${current ? ` Marked ${current === 'ignored' ? 'passed' : current}.` : ''} ${
-                flipped ? 'Showing how to fix it.' : current === 'ignored' && !corrected ? 'W if the AI got it wrong, N to just pass.' : 'Space flips, R resolves, P passes.'
+                flipped ? 'Showing how to fix it.' : readOnly ? 'View only. Space flips.' : current === 'ignored' && !corrected ? 'W if the AI got it wrong, N to just pass.' : 'Space flips, R resolves, P passes.'
               }`
         }
         className="relative mb-6 h-[400px] rounded-[26px] outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:h-[360px]"
@@ -587,7 +639,14 @@ const FixDeck = ({ feedback, reviseHref = '/upload', history }: { feedback: Feed
           ←
         </button>
         <div className="flex flex-1 items-center justify-center gap-2">
-          {corrected ? (
+          {readOnly && !corrected ? (
+            <a
+              href={readOnly.latestHref}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-border px-4 py-2 text-sm font-semibold text-muted transition-colors hover:border-accent/50 hover:text-ink"
+            >
+              View only · fix on V{readOnly.latestVersion} →
+            </a>
+          ) : corrected ? (
             <button
               type="button"
               onClick={() => openRecheck(recheckTarget(fixes[index].category, fixes[index], points.byKey[keys[index]]))}

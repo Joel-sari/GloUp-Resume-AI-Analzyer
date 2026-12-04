@@ -1,0 +1,6 @@
+# GloUp: let search engines see the public pages.
+# Resume reviews are private (they need a sign-in) and the API isn't a page.
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /resume/
