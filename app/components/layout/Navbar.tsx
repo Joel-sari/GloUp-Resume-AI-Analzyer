@@ -3,10 +3,12 @@ import { Link, NavLink, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { usePuterStore } from "~/lib/puter";
 import { useDisplayName, useProfile } from "~/lib/profile";
+import Notifications from "~/components/layout/Notifications";
 
 const LINKS = [
   { to: "/", label: "Dashboard", end: true },
   { to: "/upload", label: "New analysis", end: false },
+  { to: "/rewards", label: "Rewards", end: false },
 ];
 
 const LogoMark = () => (
@@ -171,14 +173,16 @@ const Navbar = () => {
         className={`pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-base via-base/80 to-transparent transition-opacity duration-300 ${scrolled ? "opacity-100" : "opacity-0"}`}
       />
       <nav
-        className={`relative mx-auto flex w-full max-w-[1200px] items-center justify-between gap-3 rounded-full border py-2 pl-2.5 pr-2 transition-all duration-300 ${
+        // three columns (equal sides) so the page links sit in the exact middle
+        // whatever the logo and the buttons measure; phones just space them out
+        className={`relative mx-auto flex w-full max-w-[1200px] items-center justify-between gap-3 rounded-full border py-2 pl-2.5 pr-2 transition-all duration-300 sm:grid sm:grid-cols-[1fr_auto_1fr] ${
           // no backdrop-blur: on a sticky bar Safari re-blurs whatever scrolls under it on every frame
           scrolled
             ? "border-border bg-surface shadow-[0_20px_60px_-30px_rgba(168,85,247,0.6)]"
             : "border-transparent bg-transparent"
         }`}
       >
-        <Link to="/" className="group flex items-center gap-2.5" aria-label="GloUp home">
+        <Link to="/" className="group flex items-center gap-2.5 justify-self-start" aria-label="GloUp home">
           <LogoMark />
           <span className="text-xl font-bold tracking-tight text-ink">
             Glo<span className="text-gradient">Up</span>
@@ -212,7 +216,8 @@ const Navbar = () => {
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 justify-self-end">
+          {auth.isAuthenticated && <Notifications />}
           <Link
             to="/upload"
             className="primary-button flex w-fit items-center gap-1.5 px-4 py-2 text-sm font-semibold hover:primary-gradient-hover"

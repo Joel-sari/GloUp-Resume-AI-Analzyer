@@ -1,4 +1,7 @@
-import { motion } from "motion/react";
+import { useEffect } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import Glo, { type Mood } from "~/components/glo/Glo";
+import { lookOf, useGlo } from "~/lib/glo/store";
 
 export interface AnalysisStep {
   key: string;
@@ -24,8 +27,32 @@ const AnalysisProgress = ({ steps, currentStep, progress, statusText, error, onR
   const clamped = Math.max(0, Math.min(100, Math.round(progress)));
   const isDone = clamped >= 100 && !error;
 
+  // Glo reads along: curious while the AI works, a spin when it's done, sad on an error
+  const { loaded, record, load } = useGlo();
+  useEffect(() => {
+    if (!loaded) void load();
+  }, []);
+  const mood: Mood = error ? "sad" : isDone ? "spin" : "curious";
+  const line = error ? "That didn't work. Let's try again." : isDone ? "Done! Let's see it." : "Reading your resume…";
+
   return (
     <div className="flex w-full flex-col gap-6 rounded-[27px] bg-surface/90 p-6 sm:p-8">
+      {/* Glo, reading along */}
+      <div className="flex flex-col items-center gap-1">
+        <Glo look={lookOf(record)} mood={mood} size={120} label={`Glo: ${line}`} />
+        <AnimatePresence mode="wait">
+          <motion.p
+            key={line}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            className="text-sm font-semibold text-muted"
+          >
+            {line}
+          </motion.p>
+        </AnimatePresence>
+      </div>
+
       {/* header: status + percentage */}
       <div className="flex items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">

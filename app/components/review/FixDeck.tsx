@@ -11,6 +11,7 @@ import { recheckTarget, useRecheck } from '~/lib/recheck'
 import { computePoints } from '~/lib/points'
 import { bucketOf, deckRank, originOf, type SummaryBucket, type TipOrigin } from '~/lib/revision'
 import { useReadOnly } from '~/lib/readOnly'
+import { useGloReaction } from '~/lib/glo/store'
 
 // impact as colored text (not a chip) on the card header
 const IMPACT_TEXT: Record<TipImpact, string> = {
@@ -383,6 +384,8 @@ const FixDeck = ({ feedback, reviseHref = '/upload', history, jumpRequest }: Fix
   const celebrate = (key: string) => {
     const pts = points.byKey[key];
     if (!pts) return;
+    // Glo cheers in the corner
+    useGloReaction.getState().react('happy', `+${pts} ${pts === 1 ? 'pt' : 'pts'}!`);
     const id = ++popId.current;
     setPops((p) => [...p, { id, points: pts }]);
     setTimeout(() => setPops((p) => p.filter((x) => x.id !== id)), 1200);

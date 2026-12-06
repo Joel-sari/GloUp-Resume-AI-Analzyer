@@ -6,6 +6,7 @@ import { usePuterStore } from "~/lib/puter";
 import Navbar from "~/components/layout/Navbar";
 import Footer from "~/components/layout/Footer";
 import ResumeCard from "~/components/home/ResumeCard";
+import GloCompanion from "~/components/glo/GloCompanion";
 import AuroraBackground from "~/components/layout/AuroraBackground";
 import { useCardSpotlight } from "~/lib/useCardSpotlight";
 import { useDisplayName } from "~/lib/profile";
@@ -281,6 +282,8 @@ export default function Home() {
           </section>
           <Footer />
         </div>
+        {/* Glo, quietly in the corner: says hello, points at rewards waiting */}
+        {!isLoading && auth.isAuthenticated && <GloCompanion greet />}
       </main>
     </MotionConfig>
   );

@@ -634,3 +634,127 @@ form {
     animation: none;
   }
 }
+
+/* ---------- Glo, the mascot (components/glo/Glo.tsx) ----------
+   Small SVG, CSS-only loops (transform/opacity), no blur filters, paused
+   while off-screen (.glo-paused, set by an IntersectionObserver). */
+/* floating: a gentle bob up and down */
+.glo .glo-float {
+  animation: glo-float 3.6s ease-in-out infinite;
+}
+@keyframes glo-float {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+.glo .glo-breathe {
+  animation: glo-breathe 3.6s ease-in-out infinite;
+}
+@keyframes glo-breathe {
+  50% {
+    transform: scale(1.02, 0.98);
+  }
+}
+/* blinking: quick lids closing from the top, a double blink every other time */
+.glo .glo-blink {
+  animation: glo-blink 6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes glo-blink {
+  0%,
+  44%,
+  48%,
+  88%,
+  91.5%,
+  95%,
+  100% {
+    transform: scaleY(1);
+  }
+  46%,
+  90%,
+  93.5% {
+    transform: scaleY(0.08);
+  }
+}
+/* the scuba arm: it comes up once, then wags side to side from its base */
+.glo .glo-reach {
+  animation: glo-reach 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+@keyframes glo-reach {
+  0% {
+    transform: scale(0.4);
+    opacity: 0.4;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.glo .glo-wag {
+  animation: glo-wag 0.24s ease-in-out infinite alternate;
+}
+@keyframes glo-wag {
+  from {
+    transform: rotate(-13deg) scale(0.96);
+  }
+  to {
+    transform: rotate(9deg) scale(1.05);
+  }
+}
+/* previews don't animate: show the arm up */
+.glo.glo-still .glo-reach,
+.glo.glo-still .glo-wag {
+  animation: none;
+  transform: none;
+}
+
+/* Nova: sunburst rays turning slowly */
+.glo .glo-rays {
+  animation: glo-spin 40s linear infinite;
+}
+/* Constellation: the galaxy's spiral arms swirling, and stars twinkling */
+.glo .glo-galaxy {
+  animation: glo-spin 26s linear infinite;
+}
+.glo .glo-twinkle {
+  animation: glo-twinkle 2.6s ease-in-out infinite;
+}
+@keyframes glo-twinkle {
+  50% {
+    opacity: 0.15;
+  }
+}
+.glo .glo-hop {
+  animation: glo-hop 0.6s ease-out;
+}
+@keyframes glo-hop {
+  25% {
+    transform: scale(1.12, 0.86);
+  }
+  55% {
+    transform: translateY(-24px) scale(0.94, 1.08);
+  }
+}
+.glo .glo-spin {
+  animation: glo-spin 0.9s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+@keyframes glo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.glo .glo-orbit {
+  animation: glo-spin 14s linear infinite;
+}
+.glo .glo-halo {
+  transform-origin: 100px 108px;
+  animation: glo-spin 30s linear infinite;
+}
+.glo.glo-still *,
+.glo.glo-paused * {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .glo * {
+    animation: none !important;
+  }
+}

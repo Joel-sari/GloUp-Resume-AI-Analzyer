@@ -13,6 +13,8 @@ import CompanyLogo from "~/components/ui/CompanyLogo";
 import SameJobDialog, { type SameJobMatch } from "~/components/upload/SameJobDialog";
 import { listResumes } from "~/lib/resumes";
 import { findSameJob, groupVersions } from "~/lib/versions";
+import GloCompanion from "~/components/glo/GloCompanion";
+import { gloReact } from "~/lib/glo/store";
 import { readResumeProgress, seedProgress, type ResumeProgress } from "~/lib/progress";
 import { applyHistory, buildHistory, checkWording, snapshotPrevious } from "~/lib/revision";
 import { convertPdfToImage } from "~/lib/pdftoimg";
@@ -99,6 +101,7 @@ const Upload = () => {
     setFields({ companyName: job.companyName, jobTitle: job.jobTitle, jobDescription: job.description });
     setJobUrl(job.url);
     setJustFilled(true);
+    gloReact("happy", "Found the posting!");
   };
 
   // "Paste it instead" from a failed import: jump to the description box
@@ -169,7 +172,13 @@ const Upload = () => {
 
   const handleFileSelect = (file: File | null) => {
     setFile(file);
+    if (file) gloReact("happy", "Got it!");
   };
+
+  // Glo reads along while a job link imports
+  useEffect(() => {
+    if (importing) gloReact("curious", "Reading the posting…");
+  }, [importing]);
 
   const stopCreep = () => {
     if (creepTimer.current) {
@@ -572,6 +581,8 @@ const Upload = () => {
           </section>
           <Footer />
         </div>
+        {/* Glo in the corner; it steps aside while analyzing (Glo is on the progress card then) */}
+        {!isLoading && auth.isAuthenticated && !isProcessing && <GloCompanion />}
       </main>
     </MotionConfig>
   );

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { usePuterStore } from "./puter";
 import { ALL_CATEGORIES, type CategoryKey } from "./score";
+import { noteActivity } from "./glo/activity";
 
 // Which fixes the user has resolved or skipped ("ignored" in storage), and
 // any "the AI got this wrong" rechecks, per resume. All storage for this
@@ -148,6 +149,8 @@ export const useFixProgress = create<ProgressState>((set, get) => ({
     }
     // a fix the recheck agreed was wrong is settled: its points already count
     if (get().disputes[key]?.userIsRight) return;
+    // Glo's weekly streak: resolving a fix counts as activity this week
+    if (status === "resolved") noteActivity();
     const next = { ...before };
     if (status) next[key] = status;
     else delete next[key];
@@ -173,6 +176,7 @@ export const useFixProgress = create<ProgressState>((set, get) => ({
     // one recheck per fix; the only exception is a redo of an old-rules loss
     if (!resumeId || !loaded || (disputes[key] && !canRedoRecheck(disputes[key]))) return false;
     set({ disputes: { ...disputes, [key]: dispute }, error: null });
+    if (dispute.userIsRight) noteActivity();
     // Not rolled back on failure: the recheck already happened, so keep its
     // result on screen; the next successful save writes it.
     saveQueue = saveQueue.then(async () => {

@@ -31,6 +31,9 @@ import { listResumes } from '~/lib/resumes';
 import { groupVersions } from '~/lib/versions';
 import { summarizeRevision, type SummaryBucket } from '~/lib/revision';
 import { ReadOnlyContext } from '~/lib/readOnly';
+import GloCompanion from '~/components/glo/GloCompanion';
+import { useGloReaction } from '~/lib/glo/store';
+import { changeOf } from '~/lib/revision';
 
 
 export const meta = () => ([
@@ -255,6 +258,22 @@ const Resume = () => {
   const readOnly = versions && versions.latest.id !== id ? { latestVersion: versions.latest.version, latestHref: `/resume/${versions.latest.id}` } : null;
   const reviseHref = `/upload?revise=${versions?.latest.id ?? id}`;
   const summary = feedback && revision ? summarizeRevision(feedback, revision.history) : null;
+  // a new version that scored higher: Glo cheers, once per version
+  const gain = revision && points ? points.current - revision.previous.score : 0;
+  const better = Boolean(revision && points && changeOf(revision.previous.score, points.current) === 'up');
+  useEffect(() => {
+    if (status !== 'ready' || !better || !id || !revision) return;
+    const key = `glo-cheered-${id}`;
+    try {
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, '1');
+    } catch {
+      // private mode: cheer anyway
+    }
+    const t = setTimeout(() => useGloReaction.getState().react('spin', `Up ${gain} since V${revision.previous.version}!`), 900);
+    return () => clearTimeout(t);
+  }, [status, better, id]);
+
   const jumpTo = (bucket: SummaryBucket) => {
     setJumpRequest({ bucket, at: Date.now() });
     startFixing();
@@ -496,6 +515,8 @@ const Resume = () => {
           </div>
           <Footer />
         </div>
+        {/* Glo, keeping you company in the corner */}
+        {status === 'ready' && <GloCompanion />}
         {resumePath && points && <RecheckDialog resumePath={resumePath} resumeText={resumeText} jobTitle={job.jobTitle} jobDescription={job.jobDescription} score={points.current} />}
       </main>
       </ReadOnlyContext.Provider>

@@ -4,6 +4,7 @@ import { fixKey, useFixProgress } from '~/lib/progress'
 import { recheckTarget, useRecheck } from '~/lib/recheck'
 import type { CategoryKey } from '~/lib/score'
 import { useReadOnly } from '~/lib/readOnly'
+import { useGloReaction } from '~/lib/glo/store'
 
 const Check = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
@@ -97,7 +98,12 @@ const FixActions = ({ category, tip, points = 0 }: { category: CategoryKey; tip:
       </button>
       <button
         type="button"
-        onClick={() => setStatus(key, 'resolved')}
+        onClick={() => {
+          setStatus(key, 'resolved');
+          if (useFixProgress.getState().statuses[key] === 'resolved') {
+            useGloReaction.getState().react('happy', points ? `+${points} ${points === 1 ? 'pt' : 'pts'}!` : 'Nice fix!');
+          }
+        }}
         className="inline-flex items-center gap-1 rounded-full border border-badge-green-text/40 bg-badge-green px-3 py-1.5 text-badge-green-text transition-colors hover:border-badge-green-text/70"
       >
         <Check /> Mark resolved
