@@ -9,7 +9,7 @@ import { listResumes } from "../resumes";
 import { readAllProgress } from "../progress";
 import { readActiveWeeks } from "./activity";
 import { computeXp, type XpBreakdown } from "./xp";
-import { FREE_TIER_CAP, TIERS, tierFor, type AccessoryId, type ColorId, type EffectId, type EmoteId, type FormId, type Reward } from "./rewards";
+import { FREE_TIER_CAP, TIERS, TRACK, migrateTrack1, tierFor, type AccessoryId, type ColorId, type EffectId, type EmoteId, type FormId, type Reward } from "./rewards";
 import type { GloLook, Mood } from "~/components/glo/Glo";
 
 const KEY = "glo";
@@ -39,6 +39,8 @@ export interface GloRecord {
   hidden: boolean;
   /** has met Glo (the one-time welcome on the dashboard) */
   introduced: boolean;
+  /** which reward track `claimed` and `seenTier` refer to (see TRACK in rewards.ts) */
+  track: number;
 }
 
 const DEFAULT: GloRecord = {
@@ -48,18 +50,24 @@ const DEFAULT: GloRecord = {
   seenTier: 1,
   hidden: false,
   introduced: false,
+  track: TRACK,
 };
 
 function parse(raw: string | null | undefined): GloRecord {
   try {
     const r = raw ? (JSON.parse(raw) as Partial<GloRecord>) : {};
+    let claimed = Array.isArray(r.claimed) ? [...new Set([1, ...r.claimed.filter((t) => Number.isInteger(t))])] : [1];
+    let seenTier = typeof r.seenTier === "number" ? r.seenTier : 1;
+    // saved before the 20-tier track: tier numbers meant different rewards then
+    if (raw && r.track !== TRACK) ({ claimed, seenTier } = migrateTrack1(claimed, seenTier));
     return {
       bestXp: typeof r.bestXp === "number" ? r.bestXp : 0,
-      claimed: Array.isArray(r.claimed) ? [...new Set([1, ...r.claimed.filter((t) => Number.isInteger(t))])] : [1],
+      claimed,
       equipped: { ...DEFAULT.equipped, ...(r.equipped ?? {}) },
-      seenTier: typeof r.seenTier === "number" ? r.seenTier : 1,
+      seenTier,
       hidden: r.hidden === true,
       introduced: r.introduced === true,
+      track: TRACK,
     };
   } catch {
     return DEFAULT;
@@ -177,6 +185,16 @@ export const useGlo = create<GloState>((set, get) => ({
   },
 }));
 
+/** Was this saved record made on an older reward track? */
+const isOlderTrack = (raw: string | null | undefined) => {
+  if (!raw) return false;
+  try {
+    return (JSON.parse(raw) as { track?: number }).track !== TRACK;
+  } catch {
+    return false;
+  }
+};
+
 /** Load one account's Glo; drops the result if the account changed meanwhile. */
 async function loadFor(mine: number) {
   const [raw, resumes, progress, weeks] = await Promise.all([
@@ -197,7 +215,8 @@ async function loadFor(mine: number) {
     return;
   }
   useGlo.setState({ devUnlock: false, loaded: true, record: next, xp, tier: tierFor(bestXp).tier });
-  if (bestXp !== record.bestXp) save(next);
+  // save when XP grew, or when an older record was just moved onto the current track
+  if (bestXp !== record.bestXp || isOlderTrack(raw)) save(next);
 }
 
 // Follow the signed-in account. On any change: forget the old Glo (parts of the

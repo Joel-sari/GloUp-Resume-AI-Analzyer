@@ -51,6 +51,46 @@ const MOODS: Record<Mood, MoodDef> = {
 //   fold "mouth" = the left point folded over the mouth (scuba)
 //   reach        = the right point raised beside the face, wagging side to side (scuba)
 type Frame = { p: number[]; face: Mood; t?: string; ms: number; fold?: 'mouth'; reach?: boolean };
+/**
+ * One arm brushing around its side of the lower body in a circle (Rock Out):
+ * the tip travels a loop beside the bottom point while Glo leans into that side
+ * and bobs once per quarter turn.
+ */
+function brush(side: 'right' | 'left'): Frame[] {
+  const right = side === 'right';
+  // the loop sits just outside the lower body, so the arm brushes along it without cutting in
+  const [cx, cy, rx, ry] = [right ? 170 : 30, 150, 13, 26];
+  const steps = 10;
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    // start at the top of the loop (by the hip), sweep in toward the middle, under, and back up the outside
+    const a = -Math.PI / 2 + (right ? -1 : 1) * (i / steps) * Math.PI * 2;
+    const tip = [Math.round(cx + Math.cos(a) * rx), Math.round(cy + Math.sin(a) * ry)];
+    const other = right ? [30, 118] : [170, 118];
+    const bob = i % 2 ? 2 : -2;
+    return {
+      p: right ? [102, 30, tip[0], tip[1], 102, 182, other[0], other[1]] : [98, 30, other[0], other[1], 98, 182, tip[0], tip[1]],
+      face: 'proud' as Mood,
+      t: `translate(${right ? 3 : -3}px,${bob}px) rotate(${right ? 5 : -5}deg)`,
+      ms: 95,
+    };
+  });
+}
+
+/** Huss: one arm punches straight out to its side while the other keeps guard; the body turns into it. */
+function punch(side: 'left' | 'right'): Frame {
+  const left = side === 'left';
+  return {
+    p: left ? [96, 30, 172, 54, 98, 180, 0, 94] : [104, 30, 200, 94, 102, 180, 28, 54],
+    face: 'spin',
+    t: `translate(${left ? -7 : 7}px,0) rotate(${left ? -4 : 4}deg)`,
+    ms: 150,
+  };
+}
+/** Back to guard after a punch, still turned a little toward that side. */
+function guard(side: 'left' | 'right'): Frame {
+  return { p: [100, 30, 172, 54, 100, 180, 28, 54], face: 'idle', t: `translate(${side === 'left' ? -2 : 2}px,2px)`, ms: 170 };
+}
+
 /** `preview` is the frame shown on the reward track and in the wardrobe. */
 export const EMOTES: Record<EmoteId, { frames: Frame[]; preview: number }> = {
   // the right tip waves hello
@@ -94,6 +134,54 @@ export const EMOTES: Record<EmoteId, { frames: Frame[]; preview: number }> = {
       ...[0, 1, 2].flatMap(() => [
         { p: [100, 34, 170, 118, 100, 176, 30, 118], face: 'happy' as Mood, t: 'translateY(4px) scale(1.06,0.92)', ms: 150 },
         { p: [100, 20, 172, 44, 100, 186, 28, 44], face: 'shocked' as Mood, t: 'translateY(-26px) scale(0.96,1.05)', ms: 230 },
+      ]),
+      { p: [104, 28, 176, 106, 100, 181, 24, 106], face: 'happy', ms: 280 },
+    ],
+  },
+  // shadow boxing: guard up and bounce, three sharp punches (HUSS HUSS HUSS),
+  // a fast combo, then an uppercut
+  huss: {
+    // the first jab
+    preview: 5,
+    frames: [
+      // guard up: both fists raised beside the face
+      { p: [100, 30, 172, 54, 100, 180, 28, 54], face: 'idle', t: 'translateY(2px)', ms: 200 },
+      ...[0, 1].flatMap(() => [
+        { p: [100, 28, 172, 50, 100, 182, 28, 50], face: 'idle' as Mood, t: 'translateY(-5px)', ms: 160 },
+        { p: [100, 32, 172, 57, 100, 178, 28, 57], face: 'idle' as Mood, t: 'translateY(3px) scale(1.03,0.97)', ms: 160 },
+      ]),
+      // HUSS HUSS HUSS: left, right, left, snapping back to guard each time
+      ...(['left', 'right', 'left'] as const).flatMap((side) => [punch(side), guard(side)]),
+      // a fast combo
+      ...(['left', 'right', 'left', 'right'] as const).flatMap((side) => [{ ...punch(side), ms: 110 }, { ...guard(side), ms: 110 }]),
+      // the finisher: dip, then an uppercut straight up
+      { p: [100, 34, 160, 128, 100, 176, 28, 54], face: 'idle', t: 'translate(-3px,6px) scale(1.05,0.94)', ms: 180 },
+      { p: [104, 22, 178, 16, 104, 184, 28, 54], face: 'proud', t: 'rotate(-6deg) translate(-2px,-10px) scale(0.97,1.04)', ms: 600 },
+      { p: [104, 28, 176, 106, 100, 181, 24, 106], face: 'happy', ms: 280 },
+    ],
+  },
+  // Jersey club energy: arms out, one drops while the other holds level, back and
+  // forth; then each arm brushes around its side of the lower body in a circle; then
+  // two punches up into the air
+  rockout: {
+    preview: 1,
+    frames: [
+      // both arms stick straight out, nice and long
+      { p: [100, 26, 196, 96, 100, 182, 4, 96], face: 'happy', t: 'scale(1.03,0.97)', ms: 300 },
+      // then one arm drops while the other holds level, back and forth, dipping toward the low side
+      ...[0, 1, 2].flatMap(() => [
+        { p: [102, 28, 172, 162, 102, 182, 4, 96], face: 'spin' as Mood, t: 'translate(4px,4px) rotate(5deg)', ms: 280 },
+        { p: [98, 28, 196, 96, 98, 182, 28, 162], face: 'spin' as Mood, t: 'translate(-4px,4px) rotate(-5deg)', ms: 280 },
+      ]),
+      // the brush: right arm circles its side of the lower body, then the left
+      ...brush('right'),
+      ...brush('left'),
+      // the finish: punch up into the air, twice, and hold it
+      ...[0, 1].flatMap((n) => [
+        // wind up: fist cocked low at the side, body crouched
+        { p: [100, 32, 166, 144, 102, 178, 34, 132], face: 'happy' as Mood, t: 'translate(-2px,5px) scale(1.05,0.94)', ms: n ? 150 : 220 },
+        // punch: the right arm shoots straight up high, body stretches into it
+        { p: [104, 22, 182, 18, 104, 184, 40, 140], face: 'proud' as Mood, t: 'rotate(-8deg) translate(-3px,-8px) scale(0.97,1.04)', ms: n ? 700 : 260 },
       ]),
       { p: [104, 28, 176, 106, 100, 181, 24, 106], face: 'happy', ms: 280 },
     ],
@@ -498,8 +586,16 @@ const Glo = ({
                 <g style={faceStyle}>
                   <g ref={lookRef} style={{ transition: 'transform .15s' }}>
                     <g className={m.blink && !frame ? 'glo-blink' : undefined} style={{ transformOrigin: '100px 113px' }} dangerouslySetInnerHTML={{ __html: eyes }} />
-                    <ellipse cx="71" cy="121" rx="8" ry="4.5" fill={palette.cheek} opacity={galaxy ? 0.65 : 0.45} />
-                    <ellipse cx="129" cy="121" rx="8" ry="4.5" fill={palette.cheek} opacity={galaxy ? 0.65 : 0.45} />
+                    {/* cheeks stay inside the outline, even when an arm sweeps in close (chubby Spark) */}
+                    <clipPath id={`cheeks-${uid}`}>
+                      {/* the face group is tilted and scaled; undo that so the clip matches the outline you see */}
+                      <use href={`#body-${uid}`} transform={`translate(100 108) scale(${1 / faceScale}) rotate(${-(m.r ?? 0)}) translate(-100 -108)`} />
+                    </clipPath>
+                    <g clipPath={`url(#cheeks-${uid})`}>
+                      {/* Spark's face is drawn bigger on a small body, so its cheeks sit a little further in */}
+                      <ellipse cx={form === 'spark' ? 75 : 71} cy="121" rx="8" ry="4.5" fill={palette.cheek} opacity={galaxy ? 0.65 : 0.45} />
+                      <ellipse cx={form === 'spark' ? 125 : 129} cy="121" rx="8" ry="4.5" fill={palette.cheek} opacity={galaxy ? 0.65 : 0.45} />
+                    </g>
                     <g dangerouslySetInnerHTML={{ __html: m.m(ink) }} />
 
                     {wear('face')}

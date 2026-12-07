@@ -1,12 +1,11 @@
-// Glo's reward track ("battle pass"): 15 tiers. Colors come often, forms
-// are the rare milestones (tiers 5, 10, 15). Plain data, so it can move to a
-// server unchanged.
+// Glo's reward track ("battle pass"): 20 tiers. Forms are the rare milestones
+// (tiers 6, 13, 20). Plain data, so it can move to a server unchanged.
 
 export type FormId = "spark" | "glo" | "nova" | "constellation";
 export type ColorId = "sunset" | "mint" | "ice" | "aurora" | "rose" | "midnight" | "prism" | "gold";
 export type AccessoryId = "glasses" | "headphones" | "cap" | "bowtie" | "shades" | "beanie";
 export type EffectId = "halo" | "orbit";
-export type EmoteId = "wave" | "dab" | "scuba" | "hype";
+export type EmoteId = "wave" | "dab" | "scuba" | "hype" | "huss" | "rockout";
 
 export type Reward =
   | { kind: "form"; id: FormId }
@@ -22,7 +21,37 @@ export interface Tier {
   rewards: Reward[];
 }
 
+// Season 1, version 2: 20 tiers, about one reward each, a few pairs. Forms are the
+// milestones (tiers 6, 13 and 20). Galaxy still needs the same XP as before (6,500),
+// so the track is more spread out, not longer.
+export const TRACK = 2;
+
 export const TIERS: Tier[] = [
+  { tier: 1, xp: 0, rewards: [{ kind: "form", id: "spark" }, { kind: "color", id: "sunset" }] },
+  { tier: 2, xp: 100, rewards: [{ kind: "color", id: "mint" }] },
+  { tier: 3, xp: 220, rewards: [{ kind: "emote", id: "wave" }] },
+  { tier: 4, xp: 360, rewards: [{ kind: "accessory", id: "bowtie" }] },
+  { tier: 5, xp: 520, rewards: [{ kind: "color", id: "ice" }] },
+  { tier: 6, xp: 700, rewards: [{ kind: "form", id: "glo" }] },
+  { tier: 7, xp: 900, rewards: [{ kind: "emote", id: "dab" }] },
+  { tier: 8, xp: 1120, rewards: [{ kind: "accessory", id: "glasses" }] },
+  { tier: 9, xp: 1360, rewards: [{ kind: "color", id: "aurora" }] },
+  { tier: 10, xp: 1620, rewards: [{ kind: "emote", id: "scuba" }, { kind: "accessory", id: "headphones" }] },
+  { tier: 11, xp: 1900, rewards: [{ kind: "color", id: "rose" }] },
+  { tier: 12, xp: 2200, rewards: [{ kind: "effect", id: "halo" }] },
+  { tier: 13, xp: 2550, rewards: [{ kind: "form", id: "nova" }] },
+  { tier: 14, xp: 2950, rewards: [{ kind: "emote", id: "hype" }, { kind: "accessory", id: "shades" }] },
+  { tier: 15, xp: 3400, rewards: [{ kind: "color", id: "midnight" }] },
+  { tier: 16, xp: 3900, rewards: [{ kind: "emote", id: "huss" }, { kind: "accessory", id: "cap" }] },
+  { tier: 17, xp: 4450, rewards: [{ kind: "accessory", id: "beanie" }] },
+  { tier: 18, xp: 5050, rewards: [{ kind: "color", id: "prism" }] },
+  { tier: 19, xp: 5700, rewards: [{ kind: "emote", id: "rockout" }, { kind: "effect", id: "orbit" }] },
+  { tier: 20, xp: 6500, rewards: [{ kind: "form", id: "constellation" }, { kind: "color", id: "gold" }] },
+];
+
+// The first (live) track: 15 tiers. Kept only to move saved claims onto the
+// current track; claims are saved as tier numbers, which meant different rewards.
+const TRACK_1: Tier[] = [
   { tier: 1, xp: 0, rewards: [{ kind: "form", id: "spark" }, { kind: "color", id: "sunset" }] },
   { tier: 2, xp: 100, rewards: [{ kind: "color", id: "mint" }, { kind: "accessory", id: "bowtie" }] },
   { tier: 3, xp: 250, rewards: [{ kind: "color", id: "ice" }, { kind: "emote", id: "wave" }] },
@@ -41,6 +70,19 @@ export const TIERS: Tier[] = [
 ];
 
 /**
+ * Move a record saved on track 1 onto the current track. Nobody loses anything:
+ * every reward they had claimed stays theirs (its new tier counts as claimed, and
+ * if that tier holds a second reward, they get that too). The "last seen" tier
+ * moves to wherever that much XP lands now, so no false level-up moment.
+ */
+export function migrateTrack1(claimed: number[], seenTier: number) {
+  const owned = new Set(TRACK_1.filter((t) => claimed.includes(t.tier)).flatMap((t) => t.rewards.map((r) => `${r.kind}:${r.id}`)));
+  const next = TIERS.filter((t) => t.tier === 1 || t.rewards.some((r) => owned.has(`${r.kind}:${r.id}`))).map((t) => t.tier);
+  const seenXp = TRACK_1.find((t) => t.tier === seenTier)?.xp ?? 0;
+  return { claimed: next, seenTier: tierFor(seenXp).tier };
+}
+
+/**
  * Highest tier free accounts can claim. Everything is free while there are no
  * paid plans; later this becomes the free/paid line. Enforce it on the
  * server once XP unlocks paid content (client-side XP can be edited).
@@ -53,7 +95,7 @@ export const REWARD_NAME: Record<string, string> = {
   sunset: "Sunset", mint: "Mint", ice: "Ice", aurora: "Aurora", rose: "Rose", midnight: "Midnight", prism: "Prism", gold: "Gold",
   glasses: "Glasses", headphones: "Headphones", cap: "Grad cap", bowtie: "Bow tie", shades: "Shades", beanie: "Beanie",
   halo: "Halo", orbit: "Orbiting sparkles",
-  wave: "Wave", dab: "Dab", scuba: "Scuba", hype: "Hype",
+  wave: "Wave", dab: "Dab", scuba: "Scuba", hype: "Hype", huss: "Huss", rockout: "Rock Out",
 };
 
 /** One short, cute line per reward (the wardrobe's detail card). */
@@ -87,6 +129,8 @@ export const REWARD_ABOUT: Record<string, string> = {
   dab: "For when the score goes up.",
   scuba: "Diving headfirst into the job market.",
   hype: "Pure, unfiltered excitement.",
+  huss: "Hustling, one jab at a time.",
+  rockout: "Hears a beat. Has to bounce.",
 };
 
 export const KIND_NAME: Record<Reward["kind"], string> = { form: "Form", color: "Color", accessory: "Accessory", effect: "Effect", emote: "Emote" };

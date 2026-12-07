@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeXp, weekOf, XP } from "./xp";
-import { tierFor, TIERS, tierOf } from "./rewards";
+import { migrateTrack1, tierFor, TIERS, tierOf } from "./rewards";
 import { feedbackWith, fix, prior, resume } from "../testFixtures";
 import { fixKey } from "../progress";
 
@@ -64,15 +64,36 @@ describe("computeXp", () => {
 
 describe("the reward track", () => {
   it("is in order, starts free and puts forms on the milestone tiers", () => {
-    expect(TIERS.map((t) => t.tier)).toEqual(Array.from({ length: 15 }, (_, i) => i + 1));
+    expect(TIERS.map((t) => t.tier)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
     expect(TIERS[0].xp).toBe(0);
     TIERS.slice(1).forEach((t, i) => expect(t.xp).toBeGreaterThan(TIERS[i].xp));
-    expect([tierOf("form", "spark"), tierOf("form", "glo"), tierOf("form", "nova"), tierOf("form", "constellation")]).toEqual([1, 5, 10, 15]);
+    expect([tierOf("form", "spark"), tierOf("form", "glo"), tierOf("form", "nova"), tierOf("form", "constellation")]).toEqual([1, 6, 13, 20]);
   });
 
   it("tierFor reports the tier and progress to the next", () => {
     expect(tierFor(0)).toMatchObject({ tier: 1, toNext: 100 });
-    expect(tierFor(175)).toMatchObject({ tier: 2, progress: 0.5, toNext: 75 });
-    expect(tierFor(99999)).toMatchObject({ tier: 15, next: null, progress: 1 });
+    expect(tierFor(160)).toMatchObject({ tier: 2, progress: 0.5, toNext: 60 });
+    expect(tierFor(99999)).toMatchObject({ tier: 20, next: null, progress: 1 });
+  });
+});
+
+describe("moving saved claims from the 15-tier track", () => {
+  it("keeps every reward someone had claimed", () => {
+    // old tiers 1-5: Spark+Sunset, Mint+Bow tie, Ice+Wave, Glasses, Star
+    const { claimed } = migrateTrack1([1, 2, 3, 4, 5], 5);
+    const owned = TIERS.filter((t) => claimed.includes(t.tier)).flatMap((t) => t.rewards.map((r) => r.id));
+    for (const id of ["spark", "sunset", "mint", "bowtie", "ice", "wave", "glasses", "glo"]) expect(owned).toContain(id);
+    expect(claimed).toEqual([1, 2, 3, 4, 5, 6, 8]);
+  });
+
+  it("a reward sharing a new tier with one you had comes along", () => {
+    // old tier 9 was Halo + Shades; Shades now shares tier 14 with Hype
+    const { claimed } = migrateTrack1([1, 9], 9);
+    expect(claimed).toEqual([1, 12, 14]);
+  });
+
+  it("moves 'last seen' to where that much XP lands now, and leaves new records alone", () => {
+    expect(migrateTrack1([1], 10).seenTier).toBe(tierFor(2400).tier);
+    expect(migrateTrack1([1], 1)).toEqual({ claimed: [1], seenTier: 1 });
   });
 });

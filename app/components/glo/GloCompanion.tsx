@@ -194,7 +194,7 @@ const GloCompanion = ({ greet = false }: { greet?: boolean }) => {
   const show = (m: Mood, text: string, hold = 2600, extra: { link?: string; gold?: boolean } = {}) => {
     clearTimeout(timer.current);
     // big wins get one of your emotes, if you have any
-    const mine = (['dab', 'scuba', 'hype', 'wave'] as EmoteId[]).filter((id) => owns(useGlo.getState().record, { kind: 'emote', id }));
+    const mine = (['dab', 'scuba', 'hype', 'wave', 'huss', 'rockout'] as EmoteId[]).filter((id) => owns(useGlo.getState().record, { kind: 'emote', id }));
     if ((m === 'proud' || m === 'spin') && mine.length) {
       setEmote((e) => ({ id: mine[Math.floor(Math.random() * mine.length)], key: (e?.key ?? 0) + 1 }));
       hold = Math.max(hold, 3200);

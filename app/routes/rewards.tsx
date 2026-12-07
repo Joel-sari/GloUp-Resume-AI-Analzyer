@@ -34,8 +34,11 @@ const ALL: Record<Kind, string[]> = {
   color: ["sunset", "mint", "ice", "aurora", "rose", "midnight", "prism", "gold"],
   accessory: ["bowtie", "glasses", "headphones", "shades", "cap", "beanie"],
   effect: ["halo", "orbit"],
-  emote: ["wave", "dab", "scuba", "hype"],
+  emote: ["wave", "dab", "scuba", "hype", "huss", "rockout"],
 };
+
+// the tiers where Glo evolves (Spark is tier 1, so not an evolution)
+const FORM_TIERS = TIERS.filter((t) => t.tier > 1 && t.rewards.some((r) => r.kind === "form")).map((t) => t.tier);
 
 
 const fadeUp = (delay: number) => ({
@@ -273,6 +276,9 @@ const Rewards = () => {
 
   const look = lookOf(record);
   const progress = tierFor(record.bestXp);
+  // the next tier's rewards you don't have yet (after the move to 20 tiers, some
+  // accounts already own a reward that now sits a tier or two ahead)
+  const nextNew = progress.next?.rewards.filter((r) => !owns(record, r)) ?? [];
   const claimable = TIERS.filter((t) => t.tier <= tier && t.tier <= FREE_TIER_CAP && !record.claimed.includes(t.tier));
   const has = (r: Reward) => owns(record, r);
   // for emotes, "wearing" means it's the pet emote
@@ -413,7 +419,8 @@ const Rewards = () => {
                       <span className="truncate text-xs text-muted">
                         {progress.next ? (
                           <>
-                            <span className="font-semibold text-ink">{progress.toNext.toLocaleString()} XP</span> to {progress.next.rewards.map((r) => REWARD_NAME[r.id]).join(" + ")}
+                            <span className="font-semibold text-ink">{progress.toNext.toLocaleString()} XP</span> to{" "}
+                            {nextNew.length ? nextNew.map((r) => REWARD_NAME[r.id]).join(" + ") : `Tier ${progress.next.tier}`}
                           </>
                         ) : (
                           "Every tier reached"
@@ -421,10 +428,10 @@ const Rewards = () => {
                       </span>
                     </div>
                     {/* the next reward, waiting */}
-                    {progress.next && (
+                    {progress.next && nextNew.length > 0 && (
                       <span className="relative hidden h-12 w-12 shrink-0 place-items-center rounded-xl border border-border bg-surface/70 sm:grid" title={`Tier ${progress.next.tier}`}>
                         <span className="opacity-60">
-                          <Preview reward={progress.next.rewards[0]} base={look} size={44} />
+                          <Preview reward={nextNew[0]} base={look} size={44} />
                         </span>
                         <span className="absolute -bottom-1.5 -right-1.5 grid h-5 w-5 place-items-center rounded-full border border-border bg-surface text-muted">
                           <LockIcon className="h-3 w-3" />
@@ -644,7 +651,10 @@ const Rewards = () => {
                         <h2 className="text-2xl! font-bold! leading-tight! tracking-tight! text-ink! sm:text-3xl!">
                           The <span className="text-gradient">Glow Pass</span>
                         </h2>
-                        <p className="mt-1 max-w-xl text-sm text-muted">15 tiers of rewards. Glo evolves into a new form at tiers 5, 10 and 15.</p>
+                        <p className="mt-1 max-w-xl text-sm text-muted">
+                          {TIERS.length} tiers of rewards. Glo evolves into a new form at tiers {FORM_TIERS.slice(0, -1).join(", ")} and{" "}
+                          {FORM_TIERS[FORM_TIERS.length - 1]}.
+                        </p>
                       </div>
                       {claimable.length > 0 && <span className="text-gold text-sm font-extrabold">✦ {claimable.length} to claim</span>}
                     </div>
