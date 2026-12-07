@@ -287,6 +287,16 @@ const Rewards = () => {
   const worn = kind === "emote" ? petEmote : look[kind as keyof typeof look];
   const focus = (selected ?? { kind, id: worn ?? ALL[kind][0] }) as Reward;
 
+  // the stage's title follows the tab: what you picked here, else what you're wearing from it
+  const titled = (selected ?? (worn ? { kind, id: worn } : null)) as Reward | null;
+  const titledLocked = titled && !has(titled) ? titled : null;
+  // the small line under the title: the rest of the look
+  const rest = [
+    titled?.kind !== "form" && REWARD_NAME[stageLook.form],
+    titled?.kind !== "color" && REWARD_NAME[stageLook.color],
+    petEmote ? `pet for a ${REWARD_NAME[petEmote]}` : "click to pet",
+  ].filter(Boolean);
+
   const pick = (r: Reward) => {
     setSelected(r);
     if (r.kind === "emote") return play(r.id);
@@ -568,12 +578,26 @@ const Rewards = () => {
 
                       <div className="relative flex w-full flex-col items-center gap-3 px-4 text-center">
                         <div>
-                          <p className={`text-xs font-semibold ${previewing ? "text-muted" : RARITY.form.text}`}>
-                            {previewing ? `Preview · unlocks at Tier ${tierOf(previewing.kind, previewing.id)}` : `${REWARD_NAME[look.color]} · ${petEmote ? `pet for a ${REWARD_NAME[petEmote]}` : "click to pet"}`}
+                          <p className={`text-xs font-semibold ${titledLocked || !titled ? "text-muted" : RARITY[titled.kind].text}`}>
+                            {titledLocked
+                              ? `Preview · unlocks at Tier ${tierOf(titledLocked.kind, titledLocked.id)}`
+                              : titled
+                                ? `✦ ${RARITY[titled.kind].label} ${KIND_NAME[titled.kind].toLowerCase()}`
+                                : "Empty slot"}
                           </p>
-                          <p className="text-3xl font-bold tracking-tight sm:text-4xl">
-                            <span className="text-gradient">{REWARD_NAME[stageLook.form]}</span>
-                          </p>
+                          <AnimatePresence mode="wait" initial={false}>
+                            <motion.p
+                              key={titled ? titled.id : `none-${kind}`}
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -6 }}
+                              transition={{ duration: 0.18 }}
+                              className="text-3xl font-bold tracking-tight sm:text-4xl"
+                            >
+                              <span className="text-gradient">{titled ? REWARD_NAME[titled.id] : `No ${KIND_NAME[kind].toLowerCase()}`}</span>
+                            </motion.p>
+                          </AnimatePresence>
+                          <p className="mt-0.5 text-xs font-medium text-muted">{rest.join(" · ")}</p>
                         </div>
                         {ownedEmotes.length > 0 && (
                           <div className="flex flex-wrap justify-center gap-1.5">
