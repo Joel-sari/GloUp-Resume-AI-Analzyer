@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
 import Navbar from "~/components/layout/Navbar";
 import Footer from "~/components/layout/Footer";
 import AuroraBackground from "~/components/layout/AuroraBackground";
@@ -9,8 +9,10 @@ import Glo, { PALETTES, type Mood } from "~/components/glo/Glo";
 import Evolution from "~/components/glo/Evolution";
 import { usePuterStore } from "~/lib/puter";
 import { DEV_TOOLS, lookOf, owns, useGlo } from "~/lib/glo/store";
-import { FREE_TIER_CAP, KIND_NAME, REWARD_NAME, TIERS, tierFor, tierOf, type EmoteId, type FormId, type Reward } from "~/lib/glo/rewards";
+import { FREE_TIER_CAP, KIND_NAME, REWARD_ABOUT, REWARD_NAME, TIERS, tierFor, tierOf, type EmoteId, type FormId, type Reward } from "~/lib/glo/rewards";
 import { XP } from "~/lib/glo/xp";
+import { RARITY } from "~/lib/glo/rarity";
+import RewardReveal from "~/components/glo/RewardReveal";
 
 // Rewards: Glo's wardrobe (customize) and the Glow Pass (the 15-tier track).
 // A category rail, a grid of glowing tiles with a detail card, and a stage with
@@ -34,30 +36,32 @@ const ALL: Record<Kind, string[]> = {
   effect: ["halo", "orbit"],
   emote: ["wave", "dab", "scuba", "hype"],
 };
-const MOODS: Mood[] = ["idle", "happy", "proud", "curious", "shocked", "sad", "sleepy", "spin"];
 
-// rarity: our own names; each kind glows in its own brand color (gold stays reserved for gains)
-const RARITY: Record<Kind, { label: string; glow: string; ring: string; text: string }> = {
-  form: { label: "Radiant", glow: "rgba(249,115,22,0.45)", ring: "ring-[#fb923c]/45", text: "text-[#fdba74]" },
-  emote: { label: "Dazzling", glow: "rgba(236,72,153,0.42)", ring: "ring-[#f472b6]/45", text: "text-[#f9a8d4]" },
-  effect: { label: "Dazzling", glow: "rgba(236,72,153,0.42)", ring: "ring-[#f472b6]/45", text: "text-[#f9a8d4]" },
-  accessory: { label: "Shiny", glow: "rgba(56,189,248,0.4)", ring: "ring-[#38bdf8]/45", text: "text-[#7dd3fc]" },
-  color: { label: "Bright", glow: "rgba(168,85,247,0.42)", ring: "ring-[#c084fc]/45", text: "text-[#d8b4fe]" },
-};
 
-const ABOUT: Record<string, string> = {
-  spark: "Where every Glo starts. Tiny, round, all eyes.",
-  glo: "The classic star, floppy top tip and all.",
-  nova: "A little sun: eight points, sunburst rays and a flame crest.",
-  constellation: "A whole galaxy inside, with a planet ring and a moon.",
+const fadeUp = (delay: number) => ({
+  initial: { opacity: 0, y: 18 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.6, delay, ease: [0.22, 1, 0.36, 1] as const },
+});
+
+// ---- where XP comes from: each source with its color, icon and how to earn it ----
+const SOURCE_ICON = {
+  fixes: <path d="M5 12l4 4L19 6" />,
+  gains: <path d="M4 17l5-5 4 3 7-8M15 7h5v5" />,
+  landed: <path d="M12 3l2.2 6.3L21 11l-6.8 1.7L12 19l-2.2-6.3L3 11l6.8-1.7L12 3z" />,
+  rechecks: <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6l7-3zM9 12l2 2 4-4" />,
+  streak: <path d="M12 2c1 4 6 6 6 12a6 6 0 1 1-12 0c0-3 2-5 3-7 0 3 2 4 3 4 0-3-1-6 0-9z" />,
 };
-const ABOUT_KIND: Record<Kind, string> = {
-  form: "",
-  color: "Recolors Glo and its glow.",
-  accessory: "Something for Glo to wear.",
-  effect: "A little extra sparkle around Glo.",
-  emote: "A move Glo can show off. Tap to play it.",
-};
+type SourceId = keyof typeof SOURCE_ICON;
+/** "1 fix", "3 fixes" */
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const SOURCES: { id: SourceId; label: string; color: string; how: string; math: (value: number, weeks: number) => string }[] = [
+  { id: "fixes", label: "Points won back", color: "#f472b6", how: "Resolve fixes on any analysis.", math: (v) => `${count(v / XP.pointWonBack, "pt", "pts")} × ${XP.pointWonBack} XP` },
+  { id: "gains", label: "Score gains", color: "#a78bfa", how: "Upload a new version that scores higher.", math: (v) => `${count(v / XP.pointGained, "pt", "pts")} × ${XP.pointGained} XP` },
+  { id: "landed", label: "Fixes that landed", color: "#34d399", how: "Fix it, re-upload, and it's gone for good.", math: (v) => `${count(v / XP.fixLanded, "fix", "fixes")} × ${XP.fixLanded} XP` },
+  { id: "rechecks", label: "Rechecks won", color: "#38bdf8", how: "Contest feedback you disagree with, and win.", math: (v) => `${v / XP.recheckWon} won × ${XP.recheckWon} XP` },
+  { id: "streak", label: "Weekly streak", color: "#fb923c", how: "Make progress each week. Weeks in a row earn more.", math: (_, w) => (w > 0 ? `${count(w, "week", "weeks")} in a row` : `${XP.week} XP a week`) },
+];
 
 // ---- icons ----
 const Icon = ({ children }: { children: ReactNode }) => (
@@ -134,6 +138,64 @@ const Tile = ({ reward, base, owned, wearing, selected, onClick }: {
   );
 };
 
+/**
+ * What a tier on the Glow Pass unlocks. One reward shows on its own; two sit
+ * in a little card stack that shuffles every few seconds (the front card's
+ * name lights up), so both are visible.
+ */
+const TierRewards = ({ rewards, base, reached, formTier }: { rewards: Reward[]; base: ReturnType<typeof lookOf>; reached: boolean; formTier: boolean }) => {
+  const reduced = useReducedMotion();
+  const [front, setFront] = useState(0);
+  const pair = rewards.length > 1;
+  useEffect(() => {
+    if (!pair || reduced) return;
+    const t = setInterval(() => setFront((f) => (f + 1) % rewards.length), 2600);
+    return () => clearInterval(t);
+  }, [pair, reduced, rewards.length]);
+
+  const kindOf = formTier ? "form" : rewards[0].kind;
+  return (
+    <>
+      <div className={`relative grid h-32 place-items-center ${reached ? "" : "opacity-35 grayscale"}`}>
+        {pair ? (
+          rewards.map((r, i) => {
+            const isFront = i === front;
+            return (
+              <motion.div
+                key={r.id}
+                className="absolute grid h-[88px] w-[88px] place-items-center rounded-2xl border border-border bg-surface/90 shadow-[0_12px_28px_-12px_rgba(0,0,0,0.9)]"
+                initial={false}
+                animate={isFront ? { x: -10, y: 4, rotate: -4, scale: 1, opacity: 1, zIndex: 2 } : { x: 18, y: -6, rotate: 7, scale: 0.84, opacity: 0.6, zIndex: 1 }}
+                transition={{ type: "spring", stiffness: 260, damping: 22 }}
+              >
+                <span aria-hidden className="pointer-events-none absolute inset-0 rounded-2xl" style={{ background: `radial-gradient(circle at 50% 40%, ${RARITY[r.kind].glow}, transparent 70%)`, opacity: isFront ? 0.7 : 0.3 }} />
+                <span className="relative">
+                  <Preview reward={r} base={base} size={68} />
+                </span>
+              </motion.div>
+            );
+          })
+        ) : (
+          <Preview reward={rewards[0]} base={base} size={formTier ? 104 : 84} />
+        )}
+      </div>
+      <div className="relative flex flex-col gap-0.5 px-3 pb-3">
+        <span className="truncate text-sm font-bold">
+          {rewards.map((r, i) => (
+            <span key={r.id}>
+              {i > 0 && <span className="text-muted"> + </span>}
+              <span className={!pair || i === front ? "text-ink transition-colors" : "text-muted transition-colors"}>{REWARD_NAME[r.id]}</span>
+            </span>
+          ))}
+        </span>
+        <span className={`text-[11px] font-semibold ${reached ? RARITY[kindOf].text : "text-muted"}`}>
+          {formTier ? "✦ New form" : pair ? rewards.map((r) => KIND_NAME[r.kind]).join(" + ") : `${RARITY[kindOf].label} ${KIND_NAME[kindOf].toLowerCase()}`}
+        </span>
+      </div>
+    </>
+  );
+};
+
 /** Your tier as a glowing ring: the number inside, the ring filling toward the next tier. */
 const TierRing = ({ tier, progress }: { tier: number; progress: number }) => {
   const r = 17;
@@ -174,6 +236,9 @@ const Rewards = () => {
   const [justClaimed, setJustClaimed] = useState<number | null>(null);
   const [tierUp, setTierUp] = useState<number | null>(null);
   const [evolving, setEvolving] = useState<{ from: FormId; to: FormId } | null>(null);
+  // the reveal for what a claim unlocked (after the evolution, for a form tier)
+  const [reveal, setReveal] = useState<Reward[] | null>(null);
+  const afterEvolution = useRef<Reward[]>([]);
   const moodTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const track = useRef<HTMLDivElement>(null);
 
@@ -210,12 +275,17 @@ const Rewards = () => {
   const progress = tierFor(record.bestXp);
   const claimable = TIERS.filter((t) => t.tier <= tier && t.tier <= FREE_TIER_CAP && !record.claimed.includes(t.tier));
   const has = (r: Reward) => owns(record, r);
-  const wearing = (r: Reward) => r.kind !== "emote" && look[r.kind as keyof typeof look] === r.id;
+  // for emotes, "wearing" means it's the pet emote
+  const wearing = (r: Reward) => (r.kind === "emote" ? record.equipped.emote === r.id : look[r.kind as keyof typeof look] === r.id);
+  const petEmote = record.equipped.emote;
+  const pet = () => (petEmote ? play(petEmote) : show("happy"));
 
   // the stage shows what you're wearing, or a locked item as a preview
   const previewing = selected && !has(selected) && selected.kind !== "emote" ? selected : null;
   const stageLook = previewing ? { ...look, [previewing.kind]: previewing.id } : look;
-  const focus: Reward = selected ?? { kind: "form", id: look.form };
+  // the card under the grid: what you picked, else what you're wearing from this tab, else its first item
+  const worn = kind === "emote" ? petEmote : look[kind as keyof typeof look];
+  const focus = (selected ?? { kind, id: worn ?? ALL[kind][0] }) as Reward;
 
   const pick = (r: Reward) => {
     setSelected(r);
@@ -228,22 +298,19 @@ const Rewards = () => {
 
   const onClaim = (t: number) => {
     claim(t);
-    const reward = TIERS.find((x) => x.tier === t)?.rewards[0];
     setJustClaimed(t);
-    // a new form evolves first (and is put on at the reveal); anything else goes on right away
-    if (reward?.kind === "form" && reward.id !== look.form) {
-      setEvolving({ from: look.form, to: reward.id });
+    const rewards = TIERS.find((x) => x.tier === t)?.rewards ?? [];
+    const form = rewards.find((r) => r.kind === "form");
+    const rest = rewards.filter((r) => r.kind !== "form");
+    // a new form evolves first; then each other reward gets its reveal
+    if (form && form.id !== look.form) {
+      afterEvolution.current = rest;
+      setEvolving({ from: look.form, to: form.id as FormId });
       return;
     }
-    if (reward?.kind === "emote") {
-      play(reward.id);
-      const color = TIERS.find((x) => x.tier === t)?.rewards.find((r) => r.kind === "color");
-      if (color) setTimeout(() => equip(color), 0);
-      return;
-    }
-    if (reward) setTimeout(() => equip(reward), 0);
-    show("happy", 1800);
+    if (rest.length) setReveal(rest);
   };
+
 
   const ownedEmotes = ALL.emote.filter((id) => has({ kind: "emote", id } as Reward)) as EmoteId[];
 
@@ -254,7 +321,24 @@ const Rewards = () => {
         <div className="relative flex min-h-screen flex-col">
           <Navbar />
 
-          <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-5 px-3 pb-20 pt-6 sm:px-6">
+          {/* the same heading as the other tabs */}
+          <section className="main-section pb-0!">
+            <div className="page-heading">
+              <motion.span
+                {...fadeUp(0)}
+                className="inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-accent"
+              >
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+                Rewards
+              </motion.span>
+              <motion.h1 {...fadeUp(0.1)}>
+                Grow your <span className="text-gradient">Glo</span>
+              </motion.h1>
+              <motion.h2 {...fadeUp(0.2)}>Improve your resume, earn XP and unlock new looks.</motion.h2>
+            </div>
+          </section>
+
+          <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-5 px-3 pb-20 pt-8 sm:px-6">
             {/* testing only: exists on the local dev server, never on the live site */}
             {DEV_TOOLS && (
               <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-[#38bdf8]/50 bg-[#38bdf8]/5 px-4 py-2.5 text-sm">
@@ -296,12 +380,47 @@ const Rewards = () => {
                       <FlameIcon /> {xp.streakWeeks}-week streak
                     </span>
                   )}
-                  <div className="flex items-center gap-2.5">
+                  {/* your level at a glance: the tier, XP toward the next one, and what it unlocks */}
+                  <div className="flex items-center gap-3 rounded-2xl border border-border bg-surface-2/60 py-2 pl-2 pr-3">
                     <TierRing tier={tier} progress={progress.progress} />
-                    <div className="flex flex-col leading-tight">
-                      <span className="text-sm font-bold text-ink">Tier {tier}</span>
-                      <span className="text-xs tabular-nums text-muted">{progress.next ? `${progress.toNext.toLocaleString()} XP to Tier ${progress.next.tier}` : "All tiers reached"}</span>
+                    <div className="flex w-48 flex-col gap-1 sm:w-56">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-sm font-bold text-ink">
+                          Tier {tier} <span className="font-medium text-muted">of {TIERS.length}</span>
+                        </span>
+                        <span className="text-[11px] font-semibold tabular-nums text-muted">
+                          {progress.next ? `${record.bestXp.toLocaleString()} / ${progress.next.xp.toLocaleString()} XP` : `${record.bestXp.toLocaleString()} XP`}
+                        </span>
+                      </div>
+                      <div className="h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-label="Progress to the next tier" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.progress * 100)}>
+                        <motion.div
+                          className="h-full rounded-full primary-gradient"
+                          initial={{ width: 0 }}
+                          animate={{ width: `${Math.max(4, progress.progress * 100)}%` }}
+                          transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+                        />
+                      </div>
+                      <span className="truncate text-xs text-muted">
+                        {progress.next ? (
+                          <>
+                            <span className="font-semibold text-ink">{progress.toNext.toLocaleString()} XP</span> to {progress.next.rewards.map((r) => REWARD_NAME[r.id]).join(" + ")}
+                          </>
+                        ) : (
+                          "Every tier reached"
+                        )}
+                      </span>
                     </div>
+                    {/* the next reward, waiting */}
+                    {progress.next && (
+                      <span className="relative hidden h-12 w-12 shrink-0 place-items-center rounded-xl border border-border bg-surface/70 sm:grid" title={`Tier ${progress.next.tier}`}>
+                        <span className="opacity-60">
+                          <Preview reward={progress.next.rewards[0]} base={look} size={44} />
+                        </span>
+                        <span className="absolute -bottom-1.5 -right-1.5 grid h-5 w-5 place-items-center rounded-full border border-border bg-surface text-muted">
+                          <LockIcon className="h-3 w-3" />
+                        </span>
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -343,10 +462,8 @@ const Rewards = () => {
                     {/* the tiles and the selected item */}
                     <div className="flex min-w-0 flex-col gap-4 max-lg:order-3">
                       <div>
-                        <p className="text-sm font-semibold text-muted">Dress up Glo</p>
-                        <h1 className="text-3xl! font-bold! leading-tight! tracking-tight! text-ink! sm:text-4xl!">
-                          <span className="text-gradient">{PLURAL[kind]}</span>
-                        </h1>
+                        <h2 className="text-2xl! font-bold! leading-tight! tracking-tight! text-ink! sm:text-3xl!">{PLURAL[kind]}</h2>
+                        <p className="text-sm text-muted">{kind === "emote" ? "Pick one as your pet emote: Glo does it when you pet it." : "Tap one to put it on."}</p>
                       </div>
                       <div aria-label={`${PLURAL[kind]} in your wardrobe`} className="grid grid-cols-3 gap-3 sm:grid-cols-4">
                         {ALL[kind].map((id) => {
@@ -363,7 +480,7 @@ const Rewards = () => {
                             />
                           );
                         })}
-                        {(kind === "accessory" || kind === "effect") && (
+                        {(kind === "accessory" || kind === "effect" || kind === "emote") && (
                           <button
                             type="button"
                             onClick={() => {
@@ -371,7 +488,7 @@ const Rewards = () => {
                               setSelected(null);
                             }}
                             className={`grid aspect-square place-items-center rounded-[22px] border border-dashed text-sm font-semibold transition-colors ${
-                              look[kind] ? "border-border text-muted hover:text-ink" : "border-accent/70 bg-accent/10 text-ink"
+                              (kind === "emote" ? petEmote : look[kind]) ? "border-border text-muted hover:text-ink" : "border-accent/70 bg-accent/10 text-ink"
                             }`}
                           >
                             None
@@ -386,13 +503,26 @@ const Rewards = () => {
                             ✦ {RARITY[focus.kind].label} {KIND_NAME[focus.kind].toLowerCase()}
                           </p>
                           <p className="text-xl font-bold text-ink">{REWARD_NAME[focus.id]}</p>
-                          <p className="text-sm text-muted">{ABOUT[focus.id] ?? ABOUT_KIND[focus.kind]}</p>
+                          <p className="text-sm text-muted">{REWARD_ABOUT[focus.id]}</p>
                         </div>
                         {has(focus) ? (
                           focus.kind === "emote" ? (
-                            <button type="button" onClick={() => play(focus.id as EmoteId)} className="primary-button w-fit px-5 py-2 text-sm font-semibold hover:primary-gradient-hover">
-                              Play
-                            </button>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => play(focus.id as EmoteId)}
+                                className="rounded-full border border-border px-4 py-2 text-sm font-semibold text-ink transition-colors hover:border-accent/60"
+                              >
+                                Play
+                              </button>
+                              {wearing(focus) ? (
+                                <span className="rounded-full bg-accent/15 px-4 py-2 text-sm font-semibold text-ink ring-1 ring-accent/40">✓ Pet emote</span>
+                              ) : (
+                                <button type="button" onClick={() => equip(focus)} className="primary-button w-fit px-5 py-2 text-sm font-semibold hover:primary-gradient-hover">
+                                  Use when petted
+                                </button>
+                              )}
+                            </div>
                           ) : wearing(focus) ? (
                             <span className="rounded-full bg-accent/15 px-4 py-2 text-sm font-semibold text-ink ring-1 ring-accent/40">✓ Wearing</span>
                           ) : (
@@ -410,6 +540,10 @@ const Rewards = () => {
 
                     {/* the stage */}
                     <div aria-label="Your Glo" className="relative flex min-h-[380px] flex-col items-center justify-end overflow-hidden rounded-[28px] border border-border bg-[radial-gradient(ellipse_60%_55%_at_50%_42%,rgba(168,85,247,0.22),rgba(20,17,26,0)_70%)] pb-5 max-lg:order-1 lg:min-h-[520px]">
+                      {/* your tier, on the stage */}
+                      <span className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-xs font-bold text-ink">
+                        <Sparkle className="h-3 w-3 text-[#f9a8d4]" /> Tier {tier}
+                      </span>
                       {/* a few sparkles around the stage */}
                       <Sparkle className="absolute left-[14%] top-[18%] h-3 w-3 text-[#f9a8d4] opacity-70" />
                       <Sparkle className="absolute right-[16%] top-[26%] h-4 w-4 text-[#fde68a] opacity-60" />
@@ -425,7 +559,7 @@ const Rewards = () => {
                           replay={replay}
                           size={250}
                           interactive
-                          onPet={() => show("happy")}
+                          onPet={pet}
                           emote={emote?.id ?? null}
                           emoteKey={emote?.key ?? 0}
                           label="Your Glo. Click to pet."
@@ -435,7 +569,7 @@ const Rewards = () => {
                       <div className="relative flex w-full flex-col items-center gap-3 px-4 text-center">
                         <div>
                           <p className={`text-xs font-semibold ${previewing ? "text-muted" : RARITY.form.text}`}>
-                            {previewing ? `Preview · unlocks at Tier ${tierOf(previewing.kind, previewing.id)}` : `${REWARD_NAME[look.color]} · click to pet`}
+                            {previewing ? `Preview · unlocks at Tier ${tierOf(previewing.kind, previewing.id)}` : `${REWARD_NAME[look.color]} · ${petEmote ? `pet for a ${REWARD_NAME[petEmote]}` : "click to pet"}`}
                           </p>
                           <p className="text-3xl font-bold tracking-tight sm:text-4xl">
                             <span className="text-gradient">{REWARD_NAME[stageLook.form]}</span>
@@ -455,21 +589,6 @@ const Rewards = () => {
                             ))}
                           </div>
                         )}
-                        <details className="text-xs text-muted">
-                          <summary className="cursor-pointer list-none font-semibold hover:text-ink [&::-webkit-details-marker]:hidden">Moods ▾</summary>
-                          <div className="mt-2 flex flex-wrap justify-center gap-1.5">
-                            {MOODS.map((m) => (
-                              <button
-                                key={m}
-                                type="button"
-                                onClick={() => show(m, 2400)}
-                                className={`rounded-full border px-2.5 py-1 font-semibold capitalize transition-colors ${mood === m ? "border-accent/60 bg-accent/15 text-ink" : "border-border text-muted hover:text-ink"}`}
-                              >
-                                {m}
-                              </button>
-                            ))}
-                          </div>
-                        </details>
                       </div>
 
                       <AnimatePresence>
@@ -498,12 +617,10 @@ const Rewards = () => {
                     <div className="flex flex-wrap items-end justify-between gap-4">
                       <div>
                         <p className="text-sm font-semibold text-muted">Season 1</p>
-                        <h1 className="text-3xl! font-bold! leading-tight! tracking-tight! text-ink! sm:text-4xl!">
+                        <h2 className="text-2xl! font-bold! leading-tight! tracking-tight! text-ink! sm:text-3xl!">
                           The <span className="text-gradient">Glow Pass</span>
-                        </h1>
-                        <p className="mt-1 max-w-xl text-sm text-muted">
-                          Earn XP by improving your resumes: resolve fixes, raise your score, win rechecks. Colors come often; new forms arrive at tiers 5, 10 and 15.
-                        </p>
+                        </h2>
+                        <p className="mt-1 max-w-xl text-sm text-muted">15 tiers of rewards. Glo evolves into a new form at tiers 5, 10 and 15.</p>
                       </div>
                       {claimable.length > 0 && <span className="text-gold text-sm font-extrabold">✦ {claimable.length} to claim</span>}
                     </div>
@@ -528,15 +645,7 @@ const Rewards = () => {
                               }`}
                             >
                               <span aria-hidden className="pointer-events-none absolute inset-0" style={{ background: reached ? `radial-gradient(circle at 50% 38%, ${RARITY[kindOf].glow}, transparent 62%)` : undefined }} />
-                              <div className={`relative grid h-32 place-items-center ${reached ? "" : "opacity-35 grayscale"}`}>
-                                <Preview reward={reward} base={look} size={formTier ? 104 : 84} />
-                              </div>
-                              <div className="relative flex flex-col gap-0.5 px-3 pb-3">
-                                <span className="truncate text-sm font-bold text-ink">{t.rewards.map((r) => REWARD_NAME[r.id]).join(" + ")}</span>
-                                <span className={`text-[11px] font-semibold ${reached ? RARITY[kindOf].text : "text-muted"}`}>
-                                  {formTier ? "✦ New form" : `${RARITY[kindOf].label} ${KIND_NAME[kindOf].toLowerCase()}`}
-                                </span>
-                              </div>
+                              <TierRewards rewards={t.rewards} base={look} reached={reached} formTier={formTier} />
                               <AnimatePresence>
                                 {justClaimed === t.tier && (
                                   <motion.span
@@ -570,27 +679,97 @@ const Rewards = () => {
                       })}
                     </section>
 
-                    {/* how XP works, with what you've earned */}
-                    <section aria-label="How to earn XP" className="rounded-[22px] border border-border bg-surface-2/40 p-4 sm:p-5">
-                      <h2 className="text-xl! font-bold! text-ink!">How Glo levels up</h2>
-                      <p className="mb-2 text-xs text-muted">XP comes from real improvement, not uploads, so it can't be farmed. It never goes down.</p>
-                      <ul className="grid gap-x-8 sm:grid-cols-2">
+                    {/* how Glo grows: three steps, then where your XP came from */}
+                    <section aria-label="How your Glo grows" className="flex flex-col gap-5 rounded-[22px] border border-border bg-surface-2/40 p-4 sm:p-6">
+                      <h2 className="text-xl! font-bold! text-ink! sm:text-2xl!">How your Glo grows</h2>
+                      <ol className="grid gap-3 sm:grid-cols-3">
                         {[
-                          { label: "Points won back on fixes", rule: `${XP.pointWonBack} XP per point`, value: xp?.fixes },
-                          { label: "Score gained on a new version", rule: `${XP.pointGained} XP per point`, value: xp?.gains },
-                          { label: "Fixes that landed in a new version", rule: `${XP.fixLanded} XP each`, value: xp?.landed },
-                          { label: "Rechecks you won", rule: `${XP.recheckWon} XP each`, value: xp?.rechecks },
-                          { label: "Active weeks", rule: `${XP.week} XP, more each week in a row`, value: xp?.streak },
-                        ].map((row) => (
-                          <li key={row.label} className="flex items-center justify-between gap-4 border-b border-border py-2.5">
-                            <span className="flex flex-col">
-                              <span className="text-sm font-semibold text-ink">{row.label}</span>
-                              <span className="text-xs text-muted">{row.rule}</span>
+                          { title: "Improve your resume", body: "Resolve fixes, raise your score and win rechecks.", look: { ...look, form: "spark" as FormId }, mood: "curious" as Mood },
+                          { title: "Earn XP", body: "Only real progress counts. Uploads alone don't, and XP never goes down.", look, mood: "proud" as Mood },
+                          { title: "Unlock rewards", body: "Each tier brings colors, accessories, emotes or a whole new form.", look: { ...look, form: "nova" as FormId }, mood: "happy" as Mood },
+                        ].map((step, i) => (
+                          <li key={step.title} className="relative flex items-center gap-3 rounded-2xl border border-border bg-surface/70 p-3.5">
+                            <span className="shrink-0">
+                              <Glo still size={52} look={step.look} mood={step.mood} label="" />
                             </span>
-                            <span className="text-base font-bold tabular-nums text-ink">{(row.value ?? 0).toLocaleString()} XP</span>
+                            <span className="flex min-w-0 flex-col">
+                              <span className="text-xs font-bold text-gradient">Step {i + 1}</span>
+                              <span className="text-sm font-bold text-ink">{step.title}</span>
+                              <span className="text-xs text-muted">{step.body}</span>
+                            </span>
                           </li>
                         ))}
-                      </ul>
+                      </ol>
+
+                      {(() => {
+                        const rows = SOURCES.map((src) => ({ ...src, value: xp?.[src.id] ?? 0 }));
+                        const sum = rows.reduce((n, r) => n + r.value, 0);
+                        const top = sum ? rows.reduce((a, b) => (b.value > a.value ? b : a)) : null;
+                        return (
+                          <div className="flex flex-col gap-4">
+                            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                              <h3 className="text-[1rem] font-bold text-ink">Where your XP came from</h3>
+                              <span className="text-sm text-muted">
+                                Total <span className="text-lg font-bold tabular-nums text-ink">{record.bestXp.toLocaleString()} XP</span>
+                              </span>
+                            </div>
+
+                            {/* each source's share of your XP */}
+                            <div className="flex h-3 w-full overflow-hidden rounded-full bg-white/10" aria-hidden>
+                              {rows.map((r, i) =>
+                                r.value > 0 ? (
+                                  <motion.span
+                                    key={r.id}
+                                    className="h-full first:rounded-l-full last:rounded-r-full"
+                                    style={{ background: r.color }}
+                                    initial={{ width: 0 }}
+                                    animate={{ width: `${(r.value / sum) * 100}%` }}
+                                    transition={{ duration: 0.8, delay: 0.1 + i * 0.08, ease: [0.22, 1, 0.36, 1] }}
+                                  />
+                                ) : null,
+                              )}
+                            </div>
+
+                            <ul className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+                              {rows.map((r) => {
+                                const share = sum ? Math.round((r.value / sum) * 100) : 0;
+                                const earned = r.value > 0;
+                                return (
+                                  <li
+                                    key={r.id}
+                                    className="relative flex flex-col gap-2 overflow-hidden rounded-2xl border border-border bg-surface/60 p-3.5"
+                                    style={earned ? { boxShadow: `inset 0 1px 0 0 ${r.color}55` } : undefined}
+                                  >
+                                    <span aria-hidden className="pointer-events-none absolute inset-0" style={{ background: earned ? `radial-gradient(circle at 0% 0%, ${r.color}22, transparent 60%)` : undefined }} />
+                                    <div className="relative flex items-center justify-between gap-2">
+                                      <span className="grid h-8 w-8 place-items-center rounded-xl" style={{ background: `${r.color}22`, color: r.color }}>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
+                                          {SOURCE_ICON[r.id]}
+                                        </svg>
+                                      </span>
+                                      {top?.id === r.id ? (
+                                        <span className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ background: `${r.color}22`, color: r.color }}>
+                                          Top source
+                                        </span>
+                                      ) : earned ? (
+                                        <span className="text-[11px] font-semibold tabular-nums text-muted">{share}%</span>
+                                      ) : null}
+                                    </div>
+                                    <div className="relative flex flex-col">
+                                      <span className={`text-xl font-bold tabular-nums ${earned ? "text-ink" : "text-muted"}`}>{r.value.toLocaleString()} XP</span>
+                                      <span className="text-sm font-semibold text-ink">{r.label}</span>
+                                      <span className="text-xs font-semibold tabular-nums" style={{ color: earned ? r.color : undefined }}>
+                                        {earned ? r.math(r.value, xp?.streakWeeks ?? 0) : "Not yet"}
+                                      </span>
+                                    </div>
+                                    <p className="relative border-t border-border pt-2 text-xs leading-5 text-muted">{r.how}</p>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        );
+                      })()}
                     </section>
                   </motion.div>
                 )}
@@ -609,7 +788,24 @@ const Rewards = () => {
                 equip({ kind: "form", id: evolving.to });
                 setEvolving(null);
                 show("proud", 2000);
+                const rest = afterEvolution.current;
+                afterEvolution.current = [];
+                if (rest.length) setTimeout(() => setReveal(rest), 500);
               }}
+            />
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {reveal && (
+            <RewardReveal
+              rewards={reveal}
+              look={look}
+              onWear={(r) => {
+                equip(r);
+                if (r.kind === "emote") play(r.id);
+                else show("happy", 1600);
+              }}
+              onDone={() => setReveal(null)}
             />
           )}
         </AnimatePresence>

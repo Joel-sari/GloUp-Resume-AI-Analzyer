@@ -33,16 +33,15 @@ interface CompanyLogoProps {
 const CompanyLogo = ({ name, size = 40, className }: CompanyLogoProps) => {
   const clean = name?.trim() ?? "";
   const [mounted, setMounted] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // What happened to which URL. Keyed by URL (not a loaded/failed flag that an
+  // effect resets) so a logo already in the cache, which can finish loading
+  // before a reset effect runs, never ends up hidden. That happened on the
+  // review page, where the company name arrives a moment after mount.
+  const [result, setResult] = useState<{ src: string; ok: boolean } | null>(null);
 
   // Only request the logo in the browser: an <img> that errors during server
   // render can fail before React hydrates and its onError never fires.
   useEffect(() => setMounted(true), []);
-  useEffect(() => {
-    setLoaded(false);
-    setFailed(false);
-  }, [clean]);
 
   // Same URL everywhere for a given company (fixed size, lowercased name), so
   // the browser's 24-hour cache of Logo.dev images is reused across the
@@ -51,6 +50,9 @@ const CompanyLogo = ({ name, size = 40, className }: CompanyLogoProps) => {
     mounted && LOGO_DEV_KEY && clean
       ? `https://img.logo.dev/name/${encodeURIComponent(clean.toLowerCase())}?token=${LOGO_DEV_KEY}&size=${LOGO_PX}&format=png&fallback=404`
       : null;
+
+  const loaded = !!src && result?.src === src && result.ok;
+  const failed = !!src && result?.src === src && !result.ok;
 
   const gradient = AVATAR_GRADIENTS[Math.abs(hash(clean.toLowerCase())) % AVATAR_GRADIENTS.length];
 
@@ -70,11 +72,16 @@ const CompanyLogo = ({ name, size = 40, className }: CompanyLogoProps) => {
 
       {src && !failed && (
         <img
+          key={src}
           src={src}
           alt={clean ? `${clean} logo` : ""}
-          onLoad={() => setLoaded(true)}
+          // a cached logo can be complete before React's onLoad is wired up
+          ref={(img) => {
+            if (img?.complete && img.naturalWidth > 0 && !loaded) setResult({ src, ok: true });
+          }}
+          onLoad={() => setResult({ src, ok: true })}
           // fallback=404 makes unknown companies error instead of returning a monogram
-          onError={() => setFailed(true)}
+          onError={() => setResult({ src, ok: false })}
           className={`relative h-full w-full bg-white object-contain p-[14%] transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`}
         />
       )}

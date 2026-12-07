@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { AnimatePresence, motion } from 'motion/react'
 import Glo, { type Mood } from '~/components/glo/Glo'
@@ -9,31 +9,28 @@ import { FREE_TIER_CAP, TIERS, type EmoteId } from '~/lib/glo/rewards'
 /** A week away: Glo is napping when you come back (then wakes up happy). */
 const AWAY = 7 * 24 * 60 * 60 * 1000;
 const LAST_VISIT = 'glo-last-visit';
-/** Where you dragged Glo (this device only): distance from the right and bottom edges. */
-const SPOT = 'glo-spot';
-type Spot = { right: number; bottom: number };
+/**
+ * Where Glo lives on this device: a bottom corner (it never sits on the page's
+ * content; drag it across and it docks in the nearest one) and how big it is.
+ */
+const DOCK = 'glo-dock';
+type Side = 'left' | 'right';
+type Size = 's' | 'm' | 'l';
+const SIZES: Record<Size, { px: number; name: string }> = { s: { px: 56, name: 'Small' }, m: { px: 72, name: 'Medium' }, l: { px: 96, name: 'Large' } };
+/** No activity for this long and Glo dozes off; any movement wakes it. */
+const IDLE = 90 * 1000;
 const EDGE = 6;
-
-/** Keep Glo fully on screen. */
-const clampSpot = (s: Spot, el: HTMLElement | null): Spot => {
-  const w = el?.offsetWidth ?? 96;
-  const h = el?.offsetHeight ?? 110;
-  return {
-    right: Math.round(Math.min(Math.max(s.right, EDGE), window.innerWidth - w - EDGE)),
-    // room underneath for the tier tag
-    bottom: Math.round(Math.min(Math.max(s.bottom, EDGE + 18), window.innerHeight - h - EDGE)),
-  };
-};
 
 /**
  * Glo in the corner of the page: calm (breathing, blinking) while you work,
  * reacting only to real moments: a resolved fix, a won recheck, a better new
  * version, a dropped PDF, a new tier. One × hides it on every page; a tiny
- * button brings it back. Drag it anywhere (it remembers the spot). With `greet` (the dashboard) it also says hello:
+ * button brings it back. Drag it to the other corner, or resize it; both are remembered. With `greet` (the dashboard) it also says hello:
  * napping if you've been away a week, a new tier, or rewards waiting.
  */
 const GloCompanion = ({ greet = false }: { greet?: boolean }) => {
   const { loaded, record, tier, load, setHidden, markSeen } = useGlo();
+  const petEmote = record.equipped.emote;
   const reaction = useGloReaction();
   const [mood, setMood] = useState<Mood>('idle');
   const [bubble, setBubble] = useState<{ text: string; link?: string; gold?: boolean } | null>(null);
@@ -42,44 +39,65 @@ const GloCompanion = ({ greet = false }: { greet?: boolean }) => {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const recount = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  // ---- dragging: a press that moves picks Glo up; a press that doesn't is a pet ----
+  // ---- the corner and size; dragging: a press that moves picks Glo up, a press that doesn't is a pet ----
   const wrap = useRef<HTMLDivElement>(null);
-  const [spot, setSpot] = useState<Spot | null>(null);
+  const [side, setSide] = useState<Side>('right');
+  const [size, setSize] = useState<Size>('m');
   const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ x: number; y: number; from: Spot; to: Spot; moved: boolean } | null>(null);
+  const drag = useRef<{ x: number; y: number; box: DOMRect; moved: boolean } | null>(null);
   const dragged = useRef(false);
+  /** where Glo was let go, so it can glide from there into its corner */
+  const flip = useRef<DOMRect | null>(null);
 
-  // the saved spot (read after mount, so the server and first render agree)
+  // the saved corner and size (read after mount, so the server and first render agree)
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(SPOT) ?? 'null') as Spot | null;
-      if (saved && Number.isFinite(saved.right) && Number.isFinite(saved.bottom)) setSpot(clampSpot(saved, wrap.current));
+      const saved = JSON.parse(localStorage.getItem(DOCK) ?? 'null') as { side?: Side; size?: Size } | null;
+      if (saved?.side === 'left') setSide('left');
+      if (saved?.size && saved.size in SIZES) setSize(saved.size);
     } catch {
-      // no saved spot: the corner
+      // nothing saved: bottom right, medium
     }
   }, []);
-  // a smaller window never strands Glo off screen
-  useEffect(() => {
-    if (!spot) return;
-    const onResize = () => setSpot((s) => (s ? clampSpot(s, wrap.current) : s));
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [!!spot]);
+  const remember = (next: { side: Side; size: Size }) => {
+    try {
+      localStorage.setItem(DOCK, JSON.stringify(next));
+    } catch {
+      // storage blocked: it resets on reload
+    }
+  };
+
+  // glide from where it was dropped into the corner (FLIP: measure, offset, animate to rest)
+  const settle = () => {
+    const el = wrap.current;
+    const from = flip.current;
+    flip.current = null;
+    if (!el || !from) return;
+    el.style.transition = 'none';
+    el.style.transform = '';
+    const to = el.getBoundingClientRect();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    el.style.transform = `translate(${from.left - to.left}px, ${from.top - to.top}px)`;
+    void el.offsetWidth;
+    el.style.transition = 'transform .5s cubic-bezier(.34,1.4,.64,1)';
+    el.style.transform = '';
+  };
+  useLayoutEffect(settle, [side]);
 
   // the press starts on Glo; the move and release are followed on the whole window,
   // so a quick drag never loses Glo (and a plain click still reaches it as a pet)
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
-    const r = wrap.current!.getBoundingClientRect();
-    const from = { right: window.innerWidth - r.right, bottom: window.innerHeight - r.bottom };
-    drag.current = { x: e.clientX, y: e.clientY, from, to: from, moved: false };
+    const el = wrap.current!;
+    el.style.transition = 'none';
+    drag.current = { x: e.clientX, y: e.clientY, box: el.getBoundingClientRect(), moved: false };
     dragged.current = false;
 
     const move = (ev: PointerEvent) => {
       const d = drag.current;
       if (!d) return;
-      const dx = ev.clientX - d.x;
-      const dy = ev.clientY - d.y;
+      let dx = ev.clientX - d.x;
+      let dy = ev.clientY - d.y;
       if (!d.moved) {
         if (Math.hypot(dx, dy) < 6) return;
         d.moved = true;
@@ -87,10 +105,10 @@ const GloCompanion = ({ greet = false }: { greet?: boolean }) => {
         setBubble(null);
         setMood('shocked');
       }
-      // straight to the element: no re-render per move
-      d.to = clampSpot({ right: d.from.right - dx, bottom: d.from.bottom - dy }, wrap.current);
-      wrap.current!.style.right = `${d.to.right}px`;
-      wrap.current!.style.bottom = `${d.to.bottom}px`;
+      // carried freely (kept on screen), straight to the element: no re-render per move
+      dx = Math.min(Math.max(dx, EDGE - d.box.left), window.innerWidth - EDGE - d.box.right);
+      dy = Math.min(Math.max(dy, EDGE - d.box.top), window.innerHeight - EDGE - d.box.bottom);
+      el.style.transform = `translate(${dx}px, ${dy}px)`;
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -101,12 +119,13 @@ const GloCompanion = ({ greet = false }: { greet?: boolean }) => {
       if (!d?.moved) return;
       dragged.current = true;
       setDragging(false);
-      setSpot(d.to);
-      try {
-        localStorage.setItem(SPOT, JSON.stringify(d.to));
-      } catch {
-        // storage blocked: it stays put until reload
-      }
+      // dock in the nearer bottom corner
+      const box = el.getBoundingClientRect();
+      const next: Side = box.left + box.width / 2 < window.innerWidth / 2 ? 'left' : 'right';
+      flip.current = box;
+      if (next === side) settle();
+      else setSide(next);
+      remember({ side: next, size });
       show('happy', '', 1200);
       // if the release isn't followed by a click on Glo, don't swallow the next real pet
       setTimeout(() => (dragged.current = false), 0);
@@ -115,6 +134,54 @@ const GloCompanion = ({ greet = false }: { greet?: boolean }) => {
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
   };
+
+  // ---- size: a small picker (Small / Medium / Large) ----
+  const [sizing, setSizing] = useState(false);
+  const picker = useRef<HTMLDivElement>(null);
+  const pickSize = (next: Size) => {
+    setSize(next);
+    remember({ side, size: next });
+  };
+  useEffect(() => {
+    if (!sizing) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !picker.current?.contains(e.target as Node)) setSizing(false);
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [sizing]);
+
+  // ---- dozing: a quiet page puts Glo to sleep; any movement wakes it with a little hop ----
+  const [dozing, setDozing] = useState(false);
+  const dozingRef = useRef(false);
+  const lastActive = useRef(0);
+  useEffect(() => {
+    lastActive.current = Date.now();
+    const wake = () => {
+      lastActive.current = Date.now();
+      if (!dozingRef.current) return;
+      dozingRef.current = false;
+      setDozing(false);
+      show('happy', '', 1200);
+    };
+    const tick = setInterval(() => {
+      if (!dozingRef.current && Date.now() - lastActive.current > IDLE) {
+        dozingRef.current = true;
+        setDozing(true);
+        setBubble(null);
+      }
+    }, 5000);
+    const events = ['pointermove', 'pointerdown', 'keydown', 'scroll', 'wheel'] as const;
+    events.forEach((ev) => window.addEventListener(ev, wake, { passive: true }));
+    return () => {
+      clearInterval(tick);
+      events.forEach((ev) => window.removeEventListener(ev, wake));
+    };
+  }, []);
 
   useEffect(() => {
     if (!loaded) void load();
@@ -190,37 +257,35 @@ const GloCompanion = ({ greet = false }: { greet?: boolean }) => {
         onClick={() => setHidden(false)}
         aria-label="Bring Glo back"
         title="Bring Glo back"
-        className="fixed bottom-4 right-4 z-40 grid h-10 w-10 place-items-center rounded-full border border-border bg-surface text-[#fdba74] shadow-[0_10px_30px_-12px_rgba(0,0,0,0.9)] transition-colors hover:border-accent/50"
+        className={`fixed bottom-4 z-40 grid ${side === 'left' ? 'left-4' : 'right-4'} h-10 w-10 place-items-center rounded-full border border-border bg-surface text-[#fdba74] shadow-[0_10px_30px_-12px_rgba(0,0,0,0.9)] transition-colors hover:border-accent/50`}
       >
         <Sparkle className="h-4 w-4" />
       </button>
     );
   }
 
-  // the bubble opens toward the middle of the screen, so it never runs off an edge
-  const onLeft = !!spot && window.innerWidth - spot.right < window.innerWidth / 2;
-  const nearTop = !!spot && spot.bottom > window.innerHeight * 0.55;
+  const onLeft = side === 'left';
 
   return (
     // The box is exactly Glo's size; the bubble and tier tag float around it, so Glo
     // never shifts when it talks. Phones: a bit smaller, so it never crowds the page's buttons.
     <div
       ref={wrap}
-      style={spot ? { right: spot.right, bottom: spot.bottom } : undefined}
-      className={`group fixed bottom-7 right-2 z-40 max-sm:scale-[0.8] sm:bottom-10 sm:right-5 ${onLeft ? 'origin-bottom-left' : 'origin-bottom-right'}`}
+      data-glo-companion
+      className={`group fixed bottom-7 z-40 max-sm:scale-[0.8] sm:bottom-10 ${onLeft ? 'left-2 origin-bottom-left sm:left-5' : 'right-2 origin-bottom-right sm:right-5'}`}
     >
       <AnimatePresence>
-        {bubble && (
+        {bubble && !sizing && (
           <motion.div
             key={bubble.text}
-            initial={{ opacity: 0, y: nearTop ? -8 : 8, scale: 0.9 }}
+            initial={{ opacity: 0, y: 8, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: nearTop ? -4 : 4, scale: 0.95 }}
+            exit={{ opacity: 0, y: 4, scale: 0.95 }}
             transition={{ type: 'spring', stiffness: 420, damping: 26 }}
             role="status"
-            className={`absolute w-max max-w-[15rem] rounded-2xl border border-border bg-surface px-3 py-2 text-sm font-bold text-ink shadow-[0_14px_34px_-14px_rgba(0,0,0,0.9)] ${
-              nearTop ? 'top-full mt-6' : 'bottom-full mb-1'
-            } ${onLeft ? `left-2 ${nearTop ? 'rounded-tl-md' : 'rounded-bl-md'}` : `right-2 ${nearTop ? 'rounded-tr-md' : 'rounded-br-md'}`}`}
+            className={`absolute bottom-full mb-1 w-max max-w-[15rem] rounded-2xl border border-border bg-surface px-3 py-2 text-sm font-bold text-ink shadow-[0_14px_34px_-14px_rgba(0,0,0,0.9)] ${
+              onLeft ? 'left-2 rounded-bl-md' : 'right-2 rounded-br-md'
+            }`}
           >
             <span className={bubble.gold ? 'text-gold' : ''}>{bubble.text}</span>
             {bubble.link && (
@@ -234,14 +299,13 @@ const GloCompanion = ({ greet = false }: { greet?: boolean }) => {
 
       <div
         className={`relative touch-none select-none ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
-        title="Drag me anywhere"
         onPointerDown={onPointerDown}
       >
         <Glo
           look={lookOf(record)}
-          mood={mood}
+          mood={dozing && mood === 'idle' ? 'sleepy' : mood}
           replay={replay}
-          size={72}
+          size={SIZES[size].px}
           interactive
           onPet={() => {
             // the click that ends a drag isn't a pet
@@ -249,12 +313,16 @@ const GloCompanion = ({ greet = false }: { greet?: boolean }) => {
               dragged.current = false;
               return;
             }
-            show('happy', '', 1400);
+            // your pet emote, if you picked one in the Wardrobe
+            if (petEmote) {
+              setEmote((e) => ({ id: petEmote, key: (e?.key ?? 0) + 1 }));
+              show('happy', '', 2600);
+            } else show('happy', '', 1400);
           }}
           className="cursor-[inherit]!"
           emote={emote?.id ?? null}
           emoteKey={emote?.key ?? 0}
-          label="Glo, your companion. Click to pet, drag to move."
+          label="Glo, your companion. Click to pet, drag to move to the other corner."
         />
         <button
           type="button"
@@ -265,7 +333,59 @@ const GloCompanion = ({ greet = false }: { greet?: boolean }) => {
         >
           ×
         </button>
+        <button
+          type="button"
+          onClick={() => setSizing((o) => !o)}
+          aria-label={`Glo size: ${SIZES[size].name}. Change size`}
+          aria-expanded={sizing}
+          className={`absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full border bg-surface transition-opacity hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 ${
+            sizing ? 'border-accent/60 text-ink opacity-100' : 'border-border text-muted opacity-0'
+          }`}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden>
+            <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+          </svg>
+        </button>
+        {/* asleep: a few drifting z's */}
+        {dozing && mood === 'idle' && (
+          <span aria-hidden className="pointer-events-none absolute -top-3 right-1 flex gap-0.5 font-bold text-[#c4b5fd]">
+            <span className="anim-float text-[10px]" style={{ ['--dur' as string]: '2.4s' }}>z</span>
+            <span className="anim-float -mt-2 text-xs" style={{ ['--dur' as string]: '2.4s', ['--delay' as string]: '.4s' }}>z</span>
+          </span>
+        )}
       </div>
+
+      {/* the size picker: three sizes, each shown as a bigger star */}
+      <AnimatePresence>
+        {sizing && (
+          <motion.div
+            ref={picker}
+            role="radiogroup"
+            aria-label="Glo size"
+            initial={{ opacity: 0, y: 6, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.97 }}
+            transition={{ duration: 0.15 }}
+            className={`absolute bottom-full mb-2 flex items-end gap-1 rounded-2xl border border-border bg-surface p-1.5 shadow-[0_18px_40px_-14px_rgba(0,0,0,0.9)] ${onLeft ? 'left-0' : 'right-0'}`}
+          >
+            {(Object.keys(SIZES) as Size[]).map((k, i) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={size === k}
+                onClick={() => pickSize(k)}
+                className={`flex w-16 flex-col items-center gap-1 rounded-xl px-2 pb-1.5 pt-2 text-[11px] font-semibold transition-colors ${
+                  size === k ? 'primary-gradient text-white' : 'text-muted hover:bg-surface-2 hover:text-ink'
+                }`}
+              >
+                <Sparkle className={['h-3 w-3', 'h-4 w-4', 'h-5 w-5'][i]} />
+                {SIZES[k].name}
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
       {/* tier at a glance; the Rewards page has the rest */}
       <Link to="/rewards" className="absolute left-1/2 top-full -mt-1 -translate-x-1/2 whitespace-nowrap rounded-full bg-surface/90 px-2 py-0.5 text-[10px] font-bold text-muted ring-1 ring-border hover:text-ink">
         Tier {tier}

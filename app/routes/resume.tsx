@@ -32,7 +32,7 @@ import { groupVersions } from '~/lib/versions';
 import { summarizeRevision, type SummaryBucket } from '~/lib/revision';
 import { ReadOnlyContext } from '~/lib/readOnly';
 import GloCompanion from '~/components/glo/GloCompanion';
-import { useGloReaction } from '~/lib/glo/store';
+import { gloSetback, useGloReaction } from '~/lib/glo/store';
 import { changeOf } from '~/lib/revision';
 
 
@@ -260,9 +260,9 @@ const Resume = () => {
   const summary = feedback && revision ? summarizeRevision(feedback, revision.history) : null;
   // a new version that scored higher: Glo cheers, once per version
   const gain = revision && points ? points.current - revision.previous.score : 0;
-  const better = Boolean(revision && points && changeOf(revision.previous.score, points.current) === 'up');
+  const change = revision && points ? changeOf(revision.previous.score, points.current) : null;
   useEffect(() => {
-    if (status !== 'ready' || !better || !id || !revision) return;
+    if (status !== 'ready' || !id || !revision || (change !== 'up' && change !== 'down')) return;
     const key = `glo-cheered-${id}`;
     try {
       if (localStorage.getItem(key)) return;
@@ -270,9 +270,15 @@ const Resume = () => {
     } catch {
       // private mode: cheer anyway
     }
-    const t = setTimeout(() => useGloReaction.getState().react('spin', `Up ${gain} since V${revision.previous.version}!`), 900);
+    const t = setTimeout(
+      () =>
+        change === 'up'
+          ? useGloReaction.getState().react('spin', `Up ${gain} since V${revision.previous.version}!`)
+          : gloSetback(`Down ${-gain} from V${revision.previous.version}.`, "We'll win it back!"),
+      900,
+    );
     return () => clearTimeout(t);
-  }, [status, better, id]);
+  }, [status, change, id]);
 
   const jumpTo = (bucket: SummaryBucket) => {
     setJumpRequest({ bucket, at: Date.now() });

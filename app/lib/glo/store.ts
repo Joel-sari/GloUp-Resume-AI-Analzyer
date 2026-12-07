@@ -9,7 +9,7 @@ import { listResumes } from "../resumes";
 import { readAllProgress } from "../progress";
 import { readActiveWeeks } from "./activity";
 import { computeXp, type XpBreakdown } from "./xp";
-import { FREE_TIER_CAP, TIERS, tierFor, type AccessoryId, type ColorId, type EffectId, type FormId, type Reward } from "./rewards";
+import { FREE_TIER_CAP, TIERS, tierFor, type AccessoryId, type ColorId, type EffectId, type EmoteId, type FormId, type Reward } from "./rewards";
 import type { GloLook, Mood } from "~/components/glo/Glo";
 
 const KEY = "glo";
@@ -31,19 +31,23 @@ export interface GloRecord {
   bestXp: number;
   /** tiers whose rewards were claimed */
   claimed: number[];
-  equipped: { form: FormId; color: ColorId; accessory: AccessoryId | null; effect: EffectId | null };
+  /** emote = the pet emote: what Glo does when you pet it */
+  equipped: { form: FormId; color: ColorId; accessory: AccessoryId | null; effect: EffectId | null; emote: EmoteId | null };
   /** the highest tier the user has seen, for the level-up moment */
   seenTier: number;
   /** the review-page companion is hidden */
   hidden: boolean;
+  /** has met Glo (the one-time welcome on the dashboard) */
+  introduced: boolean;
 }
 
 const DEFAULT: GloRecord = {
   bestXp: 0,
   claimed: [1],
-  equipped: { form: "spark", color: "sunset", accessory: null, effect: null },
+  equipped: { form: "spark", color: "sunset", accessory: null, effect: null, emote: null },
   seenTier: 1,
   hidden: false,
+  introduced: false,
 };
 
 function parse(raw: string | null | undefined): GloRecord {
@@ -55,6 +59,7 @@ function parse(raw: string | null | undefined): GloRecord {
       equipped: { ...DEFAULT.equipped, ...(r.equipped ?? {}) },
       seenTier: typeof r.seenTier === "number" ? r.seenTier : 1,
       hidden: r.hidden === true,
+      introduced: r.introduced === true,
     };
   } catch {
     return DEFAULT;
@@ -76,9 +81,10 @@ interface GloState {
   tier: number;
   load: () => Promise<void>;
   claim: (tier: number) => void;
-  equip: (reward: Reward | { kind: "accessory" | "effect"; id: null }) => void;
+  equip: (reward: Reward | { kind: "accessory" | "effect" | "emote"; id: null }) => void;
   setHidden: (hidden: boolean) => void;
   markSeen: () => void;
+  markIntroduced: () => void;
 }
 
 let saveQueue: Promise<unknown> = Promise.resolve();
@@ -150,6 +156,12 @@ export const useGlo = create<GloState>((set, get) => ({
     save(next);
   },
 
+  markIntroduced: () => {
+    const next = { ...get().record, introduced: true };
+    set({ record: next });
+    save(next);
+  },
+
   markSeen: () => {
     const { record, tier } = get();
     if (record.seenTier >= tier) return;
@@ -160,7 +172,7 @@ export const useGlo = create<GloState>((set, get) => ({
 }));
 
 /** Glo's look from what's equipped. */
-export const lookOf = (record: GloRecord): GloLook => ({ ...record.equipped });
+export const lookOf = ({ equipped: { form, color, accessory, effect } }: GloRecord): GloLook => ({ form, color, accessory, effect });
 
 // ---- Glo's reactions (the review-page companion listens to these) ----
 
@@ -173,3 +185,9 @@ export const useGloReaction = create<{ mood: Mood; text: string; at: number; rea
 
 /** Pages say "Glo, react" with this (a resolved fix, a dropped PDF, ...); the corner companion listens. */
 export const gloReact = (mood: Mood, text = "") => useGloReaction.getState().react(mood, text);
+
+/** A setback: a short sad (or shocked) moment, then Glo cheers you on. */
+export const gloSetback = (text: string, cheer: string, mood: Mood = "sad") => {
+  gloReact(mood, text);
+  setTimeout(() => gloReact("happy", cheer), 2600);
+};

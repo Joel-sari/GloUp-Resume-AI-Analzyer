@@ -1,9 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { MotionConfig, motion } from "motion/react";
 import { usePuterStore } from "~/lib/puter";
 import GlowUpDemo from "~/components/auth/GlowUpDemo";
 import AuroraBackground from "~/components/layout/AuroraBackground";
+import Glo from "~/components/glo/Glo";
+import GloFlyby from "~/components/glo/GloFlyby";
+
+/** Glo flies in once per device. */
+const FLYBY = "glo-flyby";
 
 export function meta() {
   return [
@@ -53,6 +58,11 @@ const PERKS = [
       </svg>
     ),
   },
+  {
+    title: "A pet that grows with you",
+    body: "Every fix you land helps your Glo evolve.",
+    icon: <Glo still size={30} look={{ form: "spark", color: "sunset" }} label="" />,
+  },
 ];
 
 const fadeUp = (delay: number) => ({
@@ -65,6 +75,27 @@ export default function Auth() {
   const { auth, error, init, isLoading, puterReady } = usePuterStore();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+
+  // the first visit on this device: Glo flies in and lands on the demo
+  const [flying, setFlying] = useState(false);
+  const seat = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let seen = false;
+    try {
+      seen = localStorage.getItem(FLYBY) === "1";
+    } catch {
+      seen = true;
+    }
+    if (!seen && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setFlying(true);
+  }, []);
+  const landed = () => {
+    setFlying(false);
+    try {
+      localStorage.setItem(FLYBY, "1");
+    } catch {
+      // private mode: it may fly again next time
+    }
+  };
   const requestedNext = searchParams.get("next");
   const nextPath =
     requestedNext?.startsWith("/") && !requestedNext.startsWith("//")
@@ -214,9 +245,10 @@ export default function Auth() {
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.8, delay: 0.5, ease: [0.22, 1, 0.36, 1] }}
           >
-            <GlowUpDemo />
+            <GlowUpDemo gloAway={flying} gloSeat={seat} />
           </motion.div>
         </div>
+        {flying && <GloFlyby target={seat} onLanded={landed} />}
       </main>
     </MotionConfig>
   );

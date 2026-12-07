@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import {
   AnimatePresence,
   animate,
@@ -8,6 +8,8 @@ import {
   useTransform,
   type MotionValue,
 } from "motion/react";
+import Glo, { type Mood } from "~/components/glo/Glo";
+import { REWARD_NAME, type FormId } from "~/lib/glo/rewards";
 
 /**
  * Looping "before → after" resume animation for the landing page.
@@ -57,6 +59,10 @@ const HEADER_ROWS = 2;
 const TOTAL_ROWS = HEADER_ROWS + SECTIONS.reduce((n, s) => n + s.length, 0);
 /** Delay (s) so each row lights up as the scan beam passes it. */
 const rowDelay = (index: number) => (index / TOTAL_ROWS) * SCAN_SECONDS;
+
+/** Glo sits on the sheet: bored by the dull resume, curious during the scan, and it evolves with every glow up. */
+const GLO_MOOD: Record<Phase, Mood> = { dull: "sleepy", scan: "curious", glow: "proud" };
+const FORMS: FormId[] = ["spark", "glo", "nova", "constellation"];
 
 const CAPTIONS: Record<Phase, string> = {
   dull: "Your resume today",
@@ -207,7 +213,11 @@ function Sparkle({ size }: { size: number }) {
   );
 }
 
-export default function GlowUpDemo() {
+/**
+ * `gloAway`: Glo hasn't arrived yet (the welcome fly-in is still on its way),
+ * so its seat is empty and it doesn't evolve. `gloSeat` marks where it lands.
+ */
+export default function GlowUpDemo({ gloAway = false, gloSeat }: { gloAway?: boolean; gloSeat?: Ref<HTMLDivElement> }) {
   const reduced = useReducedMotion();
   const [phase, setPhase] = useState<Phase>("dull");
   const score = useMotionValue(BEFORE_SCORE);
@@ -237,6 +247,21 @@ export default function GlowUpDemo() {
     }
     if (phase === "dull") score.set(BEFORE_SCORE);
   }, [phase, reduced, score]);
+
+  // each glow up evolves Glo one form (a white flash, then the new form); after the last it starts over
+  const [stage, setStage] = useState(0);
+  const [flash, setFlash] = useState(false);
+  useEffect(() => {
+    if (phase !== "glow" || reduced || gloAway) return;
+    setFlash(true);
+    const evolve = setTimeout(() => setStage((n) => (n + 1) % FORMS.length), 420);
+    const reveal = setTimeout(() => setFlash(false), 640);
+    return () => {
+      clearTimeout(evolve);
+      clearTimeout(reveal);
+    };
+  }, [phase, reduced]);
+  const form = FORMS[stage];
 
   const lit = phase !== "dull";
   const staggered = phase === "scan";
@@ -387,6 +412,53 @@ export default function GlowUpDemo() {
               </motion.div>
             ))}
         </AnimatePresence>
+
+        {/* Glo, evolving with each glow up */}
+        <div className={`absolute -bottom-14 -right-10 z-10 flex flex-col items-center transition-opacity duration-200 sm:-bottom-[72px] sm:-right-24 ${gloAway ? "opacity-0" : "opacity-100"}`}>
+          <div ref={gloSeat} className="relative grid h-[120px] w-[120px] place-items-center sm:h-[150px] sm:w-[150px]">
+            <AnimatePresence>
+              {flash && (
+                <motion.span
+                  aria-hidden
+                  className="absolute h-28 w-28 rounded-full border-2 border-[#fde68a] sm:h-36 sm:w-36"
+                  initial={{ scale: 0.4, opacity: 1 }}
+                  animate={{ scale: 1.5, opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.7, ease: "easeOut" }}
+                />
+              )}
+            </AnimatePresence>
+            {/* a touch smaller on phones so it doesn't crowd the card */}
+            <div className="scale-[0.8] sm:scale-100">
+              <motion.div
+                key={form}
+                initial={reduced ? false : { scale: 0.7 }}
+                animate={{ scale: 1 }}
+                transition={{ type: "spring", stiffness: 300, damping: 14 }}
+              >
+                <Glo
+                  look={{ form, color: "sunset" }}
+                  mood={GLO_MOOD[phase]}
+                  silhouette={flash}
+                  size={form === "spark" ? 128 : 148}
+                  label={`${REWARD_NAME[form]}, a Glo, reacting to the resume`}
+                />
+              </motion.div>
+            </div>
+          </div>
+          <AnimatePresence mode="wait">
+            <motion.span
+              key={form}
+              className="-mt-4 rounded-full border border-border bg-surface/95 px-3 py-0.5 text-xs font-bold shadow-lg"
+              initial={{ opacity: 0, y: 4, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.25 }}
+            >
+              <span className="text-gradient">{REWARD_NAME[form]}</span>
+            </motion.span>
+          </AnimatePresence>
+        </div>
 
         {/* sparkles */}
         <AnimatePresence>

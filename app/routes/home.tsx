@@ -7,6 +7,10 @@ import Navbar from "~/components/layout/Navbar";
 import Footer from "~/components/layout/Footer";
 import ResumeCard from "~/components/home/ResumeCard";
 import GloCompanion from "~/components/glo/GloCompanion";
+import Glo from "~/components/glo/Glo";
+import MeetGlo from "~/components/glo/MeetGlo";
+import { lookOf, useGlo } from "~/lib/glo/store";
+import type { EmoteId } from "~/lib/glo/rewards";
 import AuroraBackground from "~/components/layout/AuroraBackground";
 import { useCardSpotlight } from "~/lib/useCardSpotlight";
 import { useDisplayName } from "~/lib/profile";
@@ -44,6 +48,13 @@ export default function Home() {
 
   // glow on whichever card the cursor is over
   useCardSpotlight();
+
+  // Glo: the one-time welcome, and the empty state's own Glo
+  const glo = useGlo();
+  const [wave, setWave] = useState<{ id: EmoteId; key: number } | null>(null);
+  useEffect(() => {
+    if (!isLoading && auth.isAuthenticated && !glo.loaded) void glo.load();
+  }, [isLoading, auth.isAuthenticated]);
 
   // Delete the record first (that's what makes it disappear for good), then
   // clean up the stored files. A failed file delete only leaves an orphaned
@@ -103,6 +114,16 @@ export default function Home() {
     : 0;
   const best = scores.length ? Math.max(...scores) : 0;
 
+  // meet Glo once (after the resumes load, so it knows whether to point at the first upload)
+  const showIntro = glo.loaded && !glo.record.introduced && !loadingResumes;
+  const empty = !loadingResumes && count === 0;
+  // the empty state's Glo waves hello once you can see it
+  useEffect(() => {
+    if (!empty || showIntro) return;
+    const t = setTimeout(() => setWave((w) => ({ id: "wave", key: (w?.key ?? 0) + 1 })), 700);
+    return () => clearTimeout(t);
+  }, [empty, showIntro]);
+
   // newest = the latest upload in each group
   const lastUpload = (g: VersionGroup) => Math.max(...g.versions.map((r) => r.createdAt ?? 0));
   const sorted =
@@ -125,7 +146,7 @@ export default function Home() {
                 className="inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-accent"
               >
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-                {name ? `Welcome back, ${name}` : "Your workspace"}
+                {name ? `${empty ? "Welcome" : "Welcome back"}, ${name}` : "Your workspace"}
               </motion.span>
 
               <motion.h1 {...fadeUp(0.1)}>
@@ -249,30 +270,33 @@ export default function Home() {
                 {...fadeUp(0.4)}
                 className="w-full max-w-xl rounded-[28px] bg-gradient-to-br from-violet/60 via-pink/40 to-orange/40 p-px shadow-[0_30px_90px_-30px_rgba(168,85,247,0.6)]"
               >
-                <div className="flex flex-col items-center gap-5 rounded-[27px] bg-surface/90 px-8 py-12 text-center">
-                  <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-accent/30 bg-accent/10 text-accent">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="h-6 w-6"
-                    >
-                      <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />
-                    </svg>
-                  </span>
-                  <h3 className="text-2xl font-semibold text-ink">
-                    No resumes yet
+                <div className="relative flex flex-col items-center gap-4 overflow-hidden rounded-[27px] bg-surface/90 px-8 pb-10 pt-8 text-center">
+                  <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-[radial-gradient(ellipse_55%_65%_at_50%_30%,rgba(236,72,153,0.2),transparent_70%)]" />
+                  {/* Glo asks for the first resume */}
+                  <div className="relative flex flex-col items-center">
+                    <span className="relative mb-1 rounded-2xl rounded-bl-md border border-border bg-surface px-3.5 py-2 text-sm font-bold text-ink shadow-[0_14px_34px_-14px_rgba(0,0,0,0.9)]">
+                      Show me your first resume! <span className="text-gold">✦</span>
+                    </span>
+                    <Glo
+                      look={lookOf(glo.record)}
+                      mood="happy"
+                      size={128}
+                      interactive
+                      onPet={() => setWave((w) => ({ id: "wave", key: (w?.key ?? 0) + 1 }))}
+                      emote={wave?.id ?? null}
+                      emoteKey={wave?.key ?? 0}
+                      label="Your Glo, waving. Click to pet."
+                    />
+                  </div>
+                  <h3 className="relative text-2xl font-semibold text-ink">
+                    Let's give your resume its <span className="text-gradient">glow up</span>
                   </h3>
-                  <p className="max-w-sm text-muted">
-                    Upload your first resume and paste the job you want. GloUp
-                    will score it and show you exactly what to fix.
+                  <p className="relative max-w-sm text-muted">
+                    Paste the job you want and upload your resume. GloUp scores it and shows what to fix, and every fix you land helps your Glo grow.
                   </p>
                   <Link
                     to="/upload"
-                    className="primary-button w-fit px-6 py-3 font-semibold hover:primary-gradient-hover"
+                    className="primary-button relative w-fit px-6 py-3 font-semibold hover:primary-gradient-hover"
                   >
                     Upload your first resume
                   </Link>
@@ -282,8 +306,10 @@ export default function Home() {
           </section>
           <Footer />
         </div>
-        {/* Glo, quietly in the corner: says hello, points at rewards waiting */}
-        {!isLoading && auth.isAuthenticated && <GloCompanion greet />}
+        {/* Glo, quietly in the corner: says hello, points at rewards waiting
+            (not during the welcome, and not when the empty state has its own Glo) */}
+        {!isLoading && auth.isAuthenticated && !showIntro && !loadingResumes && !empty && <GloCompanion greet />}
+        <AnimatePresence>{showIntro && <MeetGlo hasResumes={count > 0} onDone={glo.markIntroduced} />}</AnimatePresence>
       </main>
     </MotionConfig>
   );

@@ -4,7 +4,7 @@ import Sparkle from '~/components/ui/Sparkle'
 import AnimatedNumber from '~/components/ui/AnimatedNumber'
 import { canRedoRecheck, useFixProgress } from '~/lib/progress'
 import { MAX_REASON, MIN_REASON, recheckFix, useRecheck } from '~/lib/recheck'
-import { useGloReaction } from '~/lib/glo/store'
+import { gloSetback, useGloReaction } from '~/lib/glo/store'
 
 interface RecheckDialogProps {
   resumePath: string;
@@ -122,7 +122,10 @@ const RecheckDialog = ({ resumePath, resumeText, jobTitle, jobDescription, score
       const verdict = await recheckFix({ resumePath, resumeText, target, reason: why, jobTitle, jobDescription });
       setFresh(true);
       const saved = addDispute(target.key, { reason: why.trim(), ...verdict, at: Date.now() });
-      if (saved) useGloReaction.getState().react(verdict.userIsRight ? 'proud' : 'curious', verdict.userIsRight ? 'Points back!' : 'It stands. Next one!');
+      if (saved) {
+        if (verdict.userIsRight) useGloReaction.getState().react('proud', 'Points back!');
+        else gloSetback('It stands this time.', 'On to the next one!');
+      }
       setPhase(saved ? { kind: 'form' } : { kind: 'error', message: 'This fix was already rechecked.' });
     } catch (err) {
       setPhase({ kind: 'error', message: err instanceof Error ? err.message : 'Something went wrong. Try again.' });

@@ -48,11 +48,45 @@ export const TIERS: Tier[] = [
 export const FREE_TIER_CAP = Infinity;
 
 export const REWARD_NAME: Record<string, string> = {
-  spark: "Spark", glo: "Glo", nova: "Nova", constellation: "Constellation",
+  // Glo is the pet's name; the forms just say what it has become ("your Glo evolved into a Nova")
+  spark: "Spark", glo: "Star", nova: "Nova", constellation: "Galaxy",
   sunset: "Sunset", mint: "Mint", ice: "Ice", aurora: "Aurora", rose: "Rose", midnight: "Midnight", prism: "Prism", gold: "Gold",
   glasses: "Glasses", headphones: "Headphones", cap: "Grad cap", bowtie: "Bow tie", shades: "Shades", beanie: "Beanie",
   halo: "Halo", orbit: "Orbiting sparkles",
   wave: "Wave", dab: "Dab", scuba: "Scuba", hype: "Hype",
+};
+
+/** One short, cute line per reward (the wardrobe's detail card). */
+export const REWARD_ABOUT: Record<string, string> = {
+  // forms
+  spark: "Brand new and all eyes. Every Glo starts here.",
+  glo: "Grew a few points and a floppy top tip. Big heart.",
+  nova: "Main character energy. Literally glowing.",
+  constellation: "Carries a whole galaxy around. Has its own moon.",
+  // colors
+  sunset: "The original golden-hour glow.",
+  mint: "Fresh, cool and freshly hired.",
+  ice: "Stays chill under interview pressure.",
+  aurora: "Northern lights, but make it you.",
+  rose: "Soft, pink and fully booked.",
+  midnight: "For the late-night resume edits.",
+  prism: "Every color at once. Why choose?",
+  gold: "Top of the track. You earned this shine.",
+  // accessories
+  bowtie: "Interview-ready. Probably.",
+  glasses: "Reads every line. Twice.",
+  headphones: "Focus playlist on. Do not disturb.",
+  shades: "Too bright to look at directly.",
+  cap: "Graduated with honors in glowing.",
+  beanie: "Cozy mode: on.",
+  // effects
+  halo: "A little ring of good vibes.",
+  orbit: "Its own tiny fan club, always circling.",
+  // emotes
+  wave: "Hi! Hello! Over here!",
+  dab: "For when the score goes up.",
+  scuba: "Diving headfirst into the job market.",
+  hype: "Pure, unfiltered excitement.",
 };
 
 export const KIND_NAME: Record<Reward["kind"], string> = { form: "Form", color: "Color", accessory: "Accessory", effect: "Effect", emote: "Emote" };

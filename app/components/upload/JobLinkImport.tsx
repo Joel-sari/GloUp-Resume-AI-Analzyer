@@ -4,6 +4,7 @@ import CompanyLogo from "~/components/ui/CompanyLogo";
 import { importJobFromUrl, JobImportError, type ImportedJob, type JobImportStage } from "~/lib/jobImport/importJob";
 import type { JobImportErrorCode } from "~/lib/jobImport/types";
 import { normalizeJobUrl } from "~/lib/jobImport/sites";
+import { gloReact, gloSetback } from "~/lib/glo/store";
 
 interface JobLinkImportProps {
   /** Called with the posting once it has been read. */
@@ -114,6 +115,7 @@ const JobLinkImport = ({
     if (!host) {
       setStatus({ kind: "error", code: "invalid-url", message: "That doesn't look like a link." });
       shake();
+      gloReact("curious", "Hmm, that's not a link.");
       return;
     }
 
@@ -140,6 +142,12 @@ const JobLinkImport = ({
         message: known ? err.message : "Something went wrong. Try again.",
       });
       if (known && err.code === "invalid-url") shake();
+      // Glo reacts too: surprised, then points you at the fallback
+      const code = known ? err.code : "unreachable";
+      if (code === "invalid-url") gloReact("curious", "Hmm, that's not a link.");
+      else if (code === "blocked") gloSetback("That site blocked me!", "Paste the posting instead?", "shocked");
+      else if (code === "not-found") gloSetback("That posting is gone!", "Paste it if you have it.", "shocked");
+      else gloSetback("I couldn't read that one.", "Paste the posting instead?", "shocked");
     }
   };
 
