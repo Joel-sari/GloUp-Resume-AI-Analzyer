@@ -363,6 +363,7 @@ const Glo = ({
       height={size * 1.05}
       role="img"
       aria-label={label}
+      data-form={look.form}
       onClick={interactive ? onPet : undefined}
       className={`glo overflow-visible ${still ? 'glo-still' : ''} ${interactive ? 'cursor-pointer' : ''} ${className}`}
     >

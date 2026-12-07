@@ -21,16 +21,21 @@ export async function readActiveWeeks(): Promise<number[]> {
   }
 }
 
-let noted: number | null = null;
+// "account:week" already logged this visit (per account, so switching accounts logs the new one too)
+let noted: string | null = null;
 
-/** Log this week as active. At most one write per week per visit; never throws. */
+/** Log this week as active. At most one write per week per account per visit; never throws. */
 export function noteActivity(now = Date.now()) {
   const week = weekOf(now);
-  if (noted === week) return;
-  noted = week;
+  const who = usePuterStore.getState().auth.user?.uuid;
+  if (!who) return;
+  const mark = `${who}:${week}`;
+  if (noted === mark) return;
+  noted = mark;
   void (async () => {
     const weeks = await readActiveWeeks();
-    if (weeks.includes(week)) return;
+    // signed out or switched accounts meanwhile: don't log it on someone else's account
+    if (weeks.includes(week) || usePuterStore.getState().auth.user?.uuid !== who) return;
     // the last year is plenty for a streak
     await usePuterStore.getState().kv.set(KEY, JSON.stringify([...weeks, week].slice(-60)));
   })().catch(() => {

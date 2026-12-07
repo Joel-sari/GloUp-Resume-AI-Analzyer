@@ -87,11 +87,27 @@ interface GloState {
   markIntroduced: () => void;
 }
 
+// ---- whose Glo this is ----
+// The store lives for the whole tab, but a Glo belongs to one account. When the
+// signed-in account changes (sign out, sign in as someone else) the store
+// forgets everything and loads the new account's Glo, so nobody ever sees
+// another account's form for a moment. `generation` goes up on every switch:
+// a load or save that started under the old account is dropped.
+const accountOf = () => {
+  const { auth } = usePuterStore.getState();
+  return auth.isAuthenticated ? (auth.user?.uuid ?? null) : null;
+};
+let generation = 0;
+let loading: { generation: number; done: Promise<void> } | null = null;
+
 let saveQueue: Promise<unknown> = Promise.resolve();
 const save = (record: GloRecord) => {
   // while testing with everything unlocked, never write the fake state
   if (useGlo.getState().devUnlock) return;
-  saveQueue = saveQueue.then(() => usePuterStore.getState().kv.set(KEY, JSON.stringify(record))).catch(() => {});
+  const mine = generation;
+  saveQueue = saveQueue
+    .then(() => (mine === generation ? usePuterStore.getState().kv.set(KEY, JSON.stringify(record)) : undefined))
+    .catch(() => {});
 };
 
 export const useGlo = create<GloState>((set, get) => ({
@@ -113,25 +129,15 @@ export const useGlo = create<GloState>((set, get) => ({
     await get().load();
   },
 
-  load: async () => {
-    const [raw, resumes, progress, weeks] = await Promise.all([
-      usePuterStore.getState().kv.get(KEY).catch(() => null),
-      listResumes().catch(() => []),
-      readAllProgress().catch(() => ({})),
-      readActiveWeeks(),
-    ]);
-    const record = parse(raw);
-    const xp = computeXp({ resumes, progress, activeWeeks: weeks });
-    const bestXp = Math.max(record.bestXp, xp.total);
-    const next = { ...record, bestXp };
-    if (devUnlockOn()) {
-      // testing: top tier, every tier claimed, your look kept; nothing is written
-      const top = TIERS[TIERS.length - 1];
-      set({ devUnlock: true, loaded: true, xp, tier: top.tier, record: { ...next, bestXp: Math.max(bestXp, top.xp), claimed: TIERS.map((t) => t.tier), seenTier: top.tier } });
-      return;
-    }
-    set({ devUnlock: false, loaded: true, record: next, xp, tier: tierFor(bestXp).tier });
-    if (bestXp !== record.bestXp) save(next);
+  load: () => {
+    // several parts of the page ask at once (navbar bell, companion, page): share one load
+    if (loading?.generation === generation) return loading.done;
+    const mine = generation;
+    const done = loadFor(mine).finally(() => {
+      if (loading?.done === done) loading = null;
+    });
+    loading = { generation: mine, done };
+    return done;
   },
 
   claim: (tier) => {
@@ -170,6 +176,46 @@ export const useGlo = create<GloState>((set, get) => ({
     save(next);
   },
 }));
+
+/** Load one account's Glo; drops the result if the account changed meanwhile. */
+async function loadFor(mine: number) {
+  const [raw, resumes, progress, weeks] = await Promise.all([
+    usePuterStore.getState().kv.get(KEY).catch(() => null),
+    listResumes().catch(() => []),
+    readAllProgress().catch(() => ({})),
+    readActiveWeeks(),
+  ]);
+  if (mine !== generation) return;
+  const record = parse(raw);
+  const xp = computeXp({ resumes, progress, activeWeeks: weeks });
+  const bestXp = Math.max(record.bestXp, xp.total);
+  const next = { ...record, bestXp };
+  if (devUnlockOn()) {
+    // testing: top tier, every tier claimed, your look kept; nothing is written
+    const top = TIERS[TIERS.length - 1];
+    useGlo.setState({ devUnlock: true, loaded: true, xp, tier: top.tier, record: { ...next, bestXp: Math.max(bestXp, top.xp), claimed: TIERS.map((t) => t.tier), seenTier: top.tier } });
+    return;
+  }
+  useGlo.setState({ devUnlock: false, loaded: true, record: next, xp, tier: tierFor(bestXp).tier });
+  if (bestXp !== record.bestXp) save(next);
+}
+
+// Follow the signed-in account. On any change: forget the old Glo (parts of the
+// page show nothing until the new one is in), then load the new account's.
+let owner: string | null = null;
+if (typeof window !== "undefined") {
+  usePuterStore.subscribe((state) => {
+    if (state.isLoading) return;
+    const who = accountOf();
+    if (who === owner) return;
+    owner = who;
+    generation++;
+    loading = null;
+    useGlo.setState({ loaded: false, devUnlock: false, record: DEFAULT, xp: null, tier: 1 });
+    useGloReaction.setState({ mood: "idle", text: "", at: 0 });
+    if (who) void useGlo.getState().load();
+  });
+}
 
 /** Glo's look from what's equipped. */
 export const lookOf = ({ equipped: { form, color, accessory, effect } }: GloRecord): GloLook => ({ form, color, accessory, effect });
